@@ -74,6 +74,24 @@ All notable changes to this project will be documented in this file.
 - Update the `saslprep` dependency to 2.4.
 - Updated internal Maven plugins and project dependencies to their latest stable versions.
 
+## [3.2.1] - 2026-12-13
+
+### :lock: Security
+
+- Prevent silent downgrade attacks during channel binding negotiation via unsupported certificate
+  algorithms. Backports `TlsServerEndpoint.getChannelBindingHash` and `.channelBindingPolicy()` on
+  the client builder from 3.3/3.4 to the 3.2 line; `build()` failures that 3.2 reported as
+  `IllegalArgumentException` keep that type.
+  [GHSA-p9jg-fcr6-3mhf](https://github.com/ongres/scram/security/advisories/GHSA-p9jg-fcr6-3mhf)
+
+### :bug: Bug Fixes
+
+- Compute `tls-server-end-point` channel binding data for `RSASSA-PSS` server certificates, for
+  which `getChannelBindingData` returned an empty array.
+- Compute `tls-server-end-point` channel binding data when the security provider spells the
+  signature algorithm name in upper case, as BouncyCastle does (`SHA256WITHRSA`), or gives no name
+  the client recognizes but a known OID.
+
 ## [3.2] - 2025-09-16
 
 ### :lock: Security
@@ -129,6 +147,7 @@ All notable changes to this project will be documented in this file.
 [3.0]: https://github.com/ongres/scram/compare/2.1...3.0
 [3.1]: https://github.com/ongres/scram/compare/3.0...3.1
 [3.2]: https://github.com/ongres/scram/compare/3.1...3.2
+[3.2.1]: https://github.com/ongres/scram/compare/3.2...3.2.1
 [3.3]: https://github.com/ongres/scram/compare/3.2...3.3
-[3.4]: https://github.com/ongres/scram/compare/3.4...3.4
+[3.4]: https://github.com/ongres/scram/compare/3.3...3.4
 [Unreleased]: https://github.com/ongres/scram/compare/3.4...main

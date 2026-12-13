@@ -24,6 +24,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class TlsServerEndpointTest {
@@ -119,6 +120,31 @@ class TlsServerEndpointTest {
     byte[] deprecatedResult = assertDoesNotThrow(() -> TlsServerEndpoint.getChannelBindingData(cert));
     assertArrayEquals(new byte[0], deprecatedResult,
         "Deprecated method must return byte[0] on unsupported algorithms");
+  }
+
+  /**
+   * A provider that names the algorithm differently, such as BouncyCastle's upper-case
+   * {@code SHA512WITHRSA}, or that gives an unrecognized name with a known OID, gets the same digest
+   * as the SUN provider's {@code SHA512withRSA}. The unknown OID {@code 0.0} forces resolution by
+   * name, and the unknown name forces resolution by OID.
+   */
+  @SuppressWarnings("deprecation")
+  @ParameterizedTest(name = "Resolves the digest from name {0} and OID {1}")
+  @CsvSource({
+      "SHA512WITHRSA, 0.0",
+      "SHA512withRSA, 0.0",
+      "UNKNOWN-NAME, 1.2.840.113549.1.1.13",
+  })
+  void resolvesDigestFromProviderSpecificNameOrOid(String sigAlgName, String sigAlgOid)
+      throws Exception {
+    X509Certificate cert = new RenamedSigAlgCertificate(
+        loadCertificate("/SHA512withRSA.pem"), sigAlgName, sigAlgOid);
+    byte[] expectedHash = MessageDigest.getInstance("SHA-512").digest(cert.getEncoded());
+
+    assertArrayEquals(expectedHash, TlsServerEndpoint.getChannelBindingHash(cert),
+        () -> "getChannelBindingHash(" + cert + ")");
+    assertArrayEquals(expectedHash, TlsServerEndpoint.getChannelBindingData(cert),
+        () -> "getChannelBindingData(" + cert + ")");
   }
 
   /**
