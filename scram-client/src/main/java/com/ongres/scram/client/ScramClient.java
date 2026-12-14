@@ -246,6 +246,9 @@ public final class ScramClient implements MessageFlow {
 
   /**
    * Builder stage for the advertised mechanisms.
+   *
+   * @apiNote This interface is not intended to be implemented by clients; methods may be added in
+   *          future releases.
    */
   public interface MechanismsBuildStage {
 
@@ -260,6 +263,9 @@ public final class ScramClient implements MessageFlow {
 
   /**
    * Builder stage for the required username.
+   *
+   * @apiNote This interface is not intended to be implemented by clients; methods may be added in
+   *          future releases.
    */
   public interface UsernameBuildStage {
 
@@ -274,6 +280,9 @@ public final class ScramClient implements MessageFlow {
 
   /**
    * Builder stage for the password (or a ClientKey/ServerKey, or SaltedPassword).
+   *
+   * @apiNote This interface is not intended to be implemented by clients; methods may be added in
+   *          future releases.
    */
   public interface PasswordBuildStage {
 
@@ -304,7 +313,10 @@ public final class ScramClient implements MessageFlow {
   }
 
   /**
-   * Builder stage for the optional atributes and the final build() call.
+   * Builder stage for the optional attributes and the final build() call.
+   *
+   * @apiNote This interface is not intended to be implemented by clients; methods may be added in
+   *          future releases.
    */
   public interface FinalBuildStage {
 

@@ -14,6 +14,9 @@ All notable changes to this project will be documented in this file.
   `-PLUS` mechanism; otherwise the client sends the `y` gs2-cbind-flag, which a server that does
   support channel binding rejects. The two `channelBinding` overloads follow last-call-wins
   semantics, and passing `null` to either clears any configured binding.
+- Note for implementors: `ScramClient.FinalBuildStage` gained the method above. The builder stage
+  interfaces are not intended to be implemented outside this library, and are now documented as
+  such.
 - Add `ChannelBindingPolicy.of(String)` factory method to resolve a policy by name, accepting
   `"disable"`, `"allow"`, `"require"`, and `"prefer"` (alias for `"allow"`, for PostgreSQL
   `channel_binding=prefer` compatibility).
