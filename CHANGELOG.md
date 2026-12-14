@@ -49,6 +49,7 @@ All notable changes to this project will be documented in this file.
   `ServerErrorValue` and `TlsServerEndpoint`.
 - Updated Maven plugins, static analysis tools, test dependencies, GitHub Actions, and the Maven
   wrapper (3.10.0).
+- Add a japicmp API compatibility check against the previous release to the `checks` profile.
 
 ## [3.4] - 2026-06-10
 
