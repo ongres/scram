@@ -12,7 +12,8 @@ All notable changes to this project will be documented in this file.
   the certificate (e.g. EdDSA), the client never silently drops channel binding: `build()` fails
   with the underlying cause attached under `REQUIRE`, or under `ALLOW` when the server advertises a
   `-PLUS` mechanism; otherwise the client sends the `y` gs2-cbind-flag, which a server that does
-  support channel binding rejects.
+  support channel binding rejects. The two `channelBinding` overloads follow last-call-wins
+  semantics, and passing `null` to either clears any configured binding.
 - Add `ChannelBindingPolicy.of(String)` factory method to resolve a policy by name, accepting
   `"disable"`, `"allow"`, `"require"`, and `"prefer"` (alias for `"allow"`, for PostgreSQL
   `channel_binding=prefer` compatibility).

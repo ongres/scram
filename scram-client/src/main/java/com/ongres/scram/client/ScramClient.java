@@ -338,8 +338,8 @@ public final class ScramClient implements MessageFlow {
      *
      * @apiNote Prefer {@link #channelBinding(X509Certificate)} for {@code tls-server-end-point}
      *          bindings; this overload is intended for binding types the builder does not compute
-     *          itself, such as {@code tls-exporter}. Calling both overloads throws
-     *          {@link IllegalStateException}.
+     *          itself, such as {@code tls-exporter}. Each call replaces any binding configured
+     *          earlier by either overload.
      *
      * @param cbindType the channel binding type name (e.g. {@code "tls-server-end-point"}),
      *        or {@code null} to configure no binding
@@ -383,15 +383,13 @@ public final class ScramClient implements MessageFlow {
      * </ul>
      * This method itself never fails for such reasons; the outcome is decided at build time.
      *
-     * @apiNote This method and {@link #channelBinding(String, byte[])} are two ways of configuring the
-     *          same binding and are mutually exclusive; calling this method after
-     *          {@link #channelBinding(String, byte[])}, or vice versa, throws
-     *          {@link IllegalStateException}. Use {@link #channelBinding(String, byte[])} to
-     *          supply a binding type or data this builder does not compute itself, such as
+     * @apiNote Each call replaces any binding configured earlier by this method or by
+     *          {@link #channelBinding(String, byte[])}. Use {@link #channelBinding(String, byte[])}
+     *          to supply a binding type or data this builder does not compute itself, such as
      *          {@code tls-exporter} from a non-JDK TLS stack.
      *
      * @param serverCertificate the server's end-entity (leaf) TLS certificate to bind to,
-     *        or {@code null} to configure no binding
+     *        or {@code null} to clear any configured binding
      * @return {@code this} builder for use in a chained invocation
      * @see #channelBinding(String, byte[])
      * @see ChannelBindingPolicy
@@ -522,25 +520,17 @@ public final class ScramClient implements MessageFlow {
 
     @Override
     public FinalBuildStage channelBinding(@Nullable X509Certificate serverCertificate) {
-      if (serverCertificate == null) {
-        return this;
-      }
-      if (cbindType != null || cbindData != null) {
-        throw new IllegalStateException(
-            "channelBinding(X509Certificate) called but channel binding was already configured "
-                + "via channelBinding(String, byte[])");
-      }
+      // Last call wins across both overloads; null clears any configured binding
       this.serverCertificate = serverCertificate;
+      this.cbindType = null;
+      this.cbindData = null;
       return this;
     }
 
     @Override
     public FinalBuildStage channelBinding(@Nullable String cbindType, byte @Nullable [] cbindData) {
-      if (serverCertificate != null) {
-        throw new IllegalStateException(
-            "channelBinding(String, byte[]) called but channel binding was already configured "
-                + "via channelBinding(X509Certificate)");
-      }
+      // Last call wins across both overloads; null clears any configured binding
+      this.serverCertificate = null;
       this.cbindType = cbindType;
       this.cbindData = cbindData != null ? cbindData.clone() : null;
       return this;
