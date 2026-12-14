@@ -274,6 +274,62 @@ class ChannelBindingNegotiationTest {
     }
 
     @Test
+    @DisplayName("ALLOW: Ed25519 certificate against a bare-only server emits 'y', never 'n'")
+    void policyAllow_Ed25519_ServerNoPlus_EmitsYFlag() {
+      ScramClient client = createBaseBuilder(BARE_ONLY)
+          .channelBindingPolicy(ChannelBindingPolicy.ALLOW)
+          .channelBinding(loadCertificate("/Ed25519.pem"))
+          .build();
+
+      assertEquals("SCRAM-SHA-256", client.getScramMechanism().getName());
+      assertEquals(Gs2CbindFlag.CLIENT_YES_SERVER_NOT, getGs2Header(client).getChannelBindingFlag());
+    }
+
+    @Test
+    @DisplayName("ALLOW: Ed25519 certificate against a -PLUS server fails closed")
+    void policyAllow_Ed25519_ServerPlus_ThrowsException() {
+      ChannelBindingException ex = assertThrows(ChannelBindingException.class,
+          () -> createBaseBuilder(BARE_AND_PLUS)
+              .channelBindingPolicy(ChannelBindingPolicy.ALLOW)
+              .channelBinding(loadCertificate("/Ed25519.pem"))
+              .build());
+      assertEquals("Channel binding data could not be computed from the server certificate, "
+          + "but the server supports channel binding", ex.getMessage());
+      assertTrue(ex.getCause() instanceof NoSuchAlgorithmException);
+    }
+
+    @Test
+    @DisplayName("ALLOW: Ed25519 certificate against a -PLUS-only server fails closed")
+    void policyAllow_Ed25519_ServerPlusOnly_ThrowsException() {
+      assertThrows(ChannelBindingException.class,
+          () -> createBaseBuilder(PLUS_ONLY)
+              .channelBindingPolicy(ChannelBindingPolicy.ALLOW)
+              .channelBinding(loadCertificate("/Ed25519.pem"))
+              .build());
+    }
+
+    @Test
+    @DisplayName("Default policy: Ed25519 certificate against a -PLUS server fails closed")
+    void defaultPolicy_Ed25519_ServerPlus_ThrowsException() {
+      assertThrows(ChannelBindingException.class,
+          () -> createBaseBuilder(BARE_AND_PLUS)
+              .channelBinding(loadCertificate("/Ed25519.pem"))
+              .build());
+    }
+
+    @Test
+    @DisplayName("DISABLE: Ed25519 certificate is ignored and 'n' is sent")
+    void policyDisable_Ed25519_EmitsNFlag() {
+      ScramClient client = createBaseBuilder(BARE_AND_PLUS)
+          .channelBindingPolicy(ChannelBindingPolicy.DISABLE)
+          .channelBinding(loadCertificate("/Ed25519.pem"))
+          .build();
+
+      assertEquals("SCRAM-SHA-256", client.getScramMechanism().getName());
+      assertEquals(Gs2CbindFlag.CLIENT_NOT, getGs2Header(client).getChannelBindingFlag());
+    }
+
+    @Test
     @DisplayName("Aborts if the channelBinding called both methods")
     void policyRequire_DualSet_ThrowsException() {
       IllegalStateException ex = assertThrows(IllegalStateException.class,

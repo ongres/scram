@@ -77,7 +77,9 @@ import org.jetbrains.annotations.Nullable;
  * channel binding is missing the client will use {@code "n"} as gs2-cbind-flag, if the channel
  * binding is set, but the mechanisms send by the server do not advertise the {@code -PLUS}
  * version, it will use {@code "y"} as gs2-cbind-flag, when both client and server support channel
- * binding, it will use {@code "p=" cb-name} as gs2-cbind-flag.
+ * binding, it will use {@code "p=" cb-name} as gs2-cbind-flag. A server certificate passed to
+ * {@link FinalBuildStage#channelBinding(java.security.cert.X509Certificate)} that cannot be hashed
+ * is never downgraded to {@code "n"}: see that method for details.
  *
  * @see <a href="https://www.rfc-editor.org/rfc/rfc5802.html">RFC-5802: Salted Challenge Response
  *      Authentication Mechanism (SCRAM) SASL and GSS-API Mechanisms</a>
@@ -359,16 +361,27 @@ public final class ScramClient implements MessageFlow {
      * certificate &mdash; for example, the first element of
      * {@link javax.net.ssl.SSLSession#getPeerCertificates()} &mdash; not an issuer or CA certificate.
      *
+     * <p>Under the default {@link ChannelBindingPolicy#ALLOW} policy channel binding is best-effort:
+     * if the server does not advertise a {@code -PLUS} mechanism, the client authenticates without
+     * it (sending the {@code "y"} gs2-cbind-flag). Use {@link ChannelBindingPolicy#REQUIRE} to
+     * enforce channel binding.
+     *
      * <p>The certificate is only recorded by this call. The binding data is computed during
      * {@link #build()}, where it is reconciled with the configured {@link ChannelBindingPolicy} and the
      * mechanisms advertised by the server.
      *
      * <p>Binding data cannot be derived from every certificate. When the certificate's signature
      * algorithm has no channel binding defined by RFC 5929 &mdash; for example EdDSA certificates,
-     * whose signatures use no separate hash &mdash; no data is produced: under {@code ALLOW} the client
-     * silently continues without channel binding, and under {@code REQUIRE} {@link #build()} fails. This
-     * method itself never fails for such reasons; the outcome is always decided by the policy at build
-     * time.
+     * whose signatures use no separate hash &mdash; the client never silently drops channel binding,
+     * because the certificate is chosen by the peer and could be presented by an attacker:
+     * <ul>
+     * <li>under {@code REQUIRE}, or under {@code ALLOW} when the server advertises a {@code -PLUS}
+     * mechanism, {@link #build()} throws {@link ChannelBindingException} with the cause attached;</li>
+     * <li>under {@code ALLOW} when the server advertises no {@code -PLUS} mechanism, the client
+     * uses the bare mechanism with the {@code "y"} gs2-cbind-flag, which a server that does support
+     * channel binding rejects.</li>
+     * </ul>
+     * This method itself never fails for such reasons; the outcome is decided at build time.
      *
      * @apiNote This method and {@link #channelBinding(String, byte[])} are two ways of configuring the
      *          same binding and are mutually exclusive; calling this method after
@@ -452,8 +465,10 @@ public final class ScramClient implements MessageFlow {
      *         permitted by RFC 5802
      * @throws MechanismNegotiationException if the local mechanism configuration is incompatible
      *         with the client state engine or missing core fallback options
-     * @throws ChannelBindingException if a channel binding policy mismatch or cryptographic
-     *         negotiation failure occurs
+     * @throws ChannelBindingException if channel binding is required but cannot be established, or
+     *         if binding data cannot be computed from the certificate given to
+     *         {@link #channelBinding(X509Certificate)} while the policy is {@code REQUIRE} or the
+     *         server advertises a {@code -PLUS} mechanism
      */
     ScramClient build();
   }
@@ -645,12 +660,10 @@ public final class ScramClient implements MessageFlow {
         try {
           type = TlsServerEndpoint.TLS_SERVER_END_POINT;
           data = TlsServerEndpoint.getChannelBindingHash(serverCertificate);
-        } catch (GeneralSecurityException | RuntimeException e) {
-          // RuntimeException covers provider failures (e.g. ProviderException) so that ALLOW
-          // always degrades to "no data" instead of failing build()
+        } catch (GeneralSecurityException e) {
           type = null;
-          data = null; // e.g. Ed25519: can't bind → "no data"
-          cbindFailure = e; // keep the reason for REQUIRE
+          data = null; // e.g. Ed25519: no RFC 5929 hash is defined
+          cbindFailure = e;
         }
       }
 
@@ -673,6 +686,12 @@ public final class ScramClient implements MessageFlow {
         this.negotiatedCbindType = type;
         this.negotiatedCbindData = data;
         mechanismNegotiation = cbind;
+      } else if (cbindFailure != null && serverSupportsPlus) {
+        // Fail closed: the certificate comes from the peer, so an attacker can present one that
+        // cannot be hashed (e.g. Ed25519). Falling back to 'n' would bypass downgrade protection.
+        throw new ChannelBindingException(
+            "Channel binding data could not be computed from the server certificate, "
+                + "but the server supports channel binding", cbindFailure);
       } else if (bindingPolicy == ChannelBindingPolicy.ALLOW && serverSupportsPlus && clientHasData) {
         // Flexible Upgrade Policy
         this.channelBinding = Gs2CbindFlag.CHANNEL_BINDING_REQUIRED;
@@ -687,7 +706,11 @@ public final class ScramClient implements MessageFlow {
 
         // RFC 5802 Protection: If the client possesses data but is forced to fallback
         // because the server lacks -PLUS, it MUST emit 'y' to intercept mid-flight downgrade attacks.
-        this.channelBinding = clientHasData ? Gs2CbindFlag.CLIENT_YES_SERVER_NOT : Gs2CbindFlag.CLIENT_NOT;
+        // A certificate that could not be hashed still counts as client support: if an attacker
+        // stripped -PLUS from the advertised list, a server that supports it rejects 'y'.
+        this.channelBinding = clientHasData || cbindFailure != null
+            ? Gs2CbindFlag.CLIENT_YES_SERVER_NOT
+            : Gs2CbindFlag.CLIENT_NOT;
         this.negotiatedCbindType = null;
         this.negotiatedCbindData = null;
         mechanismNegotiation = noncbind;
