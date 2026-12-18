@@ -274,23 +274,113 @@ class ChannelBindingNegotiationTest {
     }
 
     @Test
-    @DisplayName("Aborts if the channelBinding called both methods")
-    void policyRequire_DualSet_ThrowsException() {
-      IllegalStateException ex = assertThrows(IllegalStateException.class,
-          () -> createBaseBuilder(BARE_AND_PLUS)
-              .channelBinding(loadCertificate("/SHA512withRSA.pem"))
-              .channelBinding(TlsServerEndpoint.TLS_SERVER_END_POINT, VALID_CBIND_DATA)
-              .build());
-      assertEquals("channelBinding(String, byte[]) called but channel binding "
-          + "was already configured via channelBinding(X509Certificate)", ex.getMessage());
+    @DisplayName("ALLOW: Ed25519 certificate against a bare-only server emits 'y', never 'n'")
+    void policyAllow_Ed25519_ServerNoPlus_EmitsYFlag() {
+      ScramClient client = createBaseBuilder(BARE_ONLY)
+          .channelBindingPolicy(ChannelBindingPolicy.ALLOW)
+          .channelBinding(loadCertificate("/Ed25519.pem"))
+          .build();
 
-      IllegalStateException ex2 = assertThrows(IllegalStateException.class,
+      assertEquals("SCRAM-SHA-256", client.getScramMechanism().getName());
+      assertEquals(Gs2CbindFlag.CLIENT_YES_SERVER_NOT, getGs2Header(client).getChannelBindingFlag());
+    }
+
+    @Test
+    @DisplayName("ALLOW: Ed25519 certificate against a -PLUS server fails closed")
+    void policyAllow_Ed25519_ServerPlus_ThrowsException() {
+      ChannelBindingException ex = assertThrows(ChannelBindingException.class,
           () -> createBaseBuilder(BARE_AND_PLUS)
-              .channelBinding(TlsServerEndpoint.TLS_SERVER_END_POINT, VALID_CBIND_DATA)
-              .channelBinding(loadCertificate("/SHA512withRSA.pem"))
+              .channelBindingPolicy(ChannelBindingPolicy.ALLOW)
+              .channelBinding(loadCertificate("/Ed25519.pem"))
               .build());
-      assertEquals("channelBinding(X509Certificate) called but channel binding "
-          + "was already configured via channelBinding(String, byte[])", ex2.getMessage());
+      assertEquals("Channel binding data could not be computed from the server certificate, "
+          + "but the server supports channel binding", ex.getMessage());
+      assertTrue(ex.getCause() instanceof NoSuchAlgorithmException);
+    }
+
+    @Test
+    @DisplayName("ALLOW: Ed25519 certificate against a -PLUS-only server fails closed")
+    void policyAllow_Ed25519_ServerPlusOnly_ThrowsException() {
+      assertThrows(ChannelBindingException.class,
+          () -> createBaseBuilder(PLUS_ONLY)
+              .channelBindingPolicy(ChannelBindingPolicy.ALLOW)
+              .channelBinding(loadCertificate("/Ed25519.pem"))
+              .build());
+    }
+
+    @Test
+    @DisplayName("Default policy: Ed25519 certificate against a -PLUS server fails closed")
+    void defaultPolicy_Ed25519_ServerPlus_ThrowsException() {
+      assertThrows(ChannelBindingException.class,
+          () -> createBaseBuilder(BARE_AND_PLUS)
+              .channelBinding(loadCertificate("/Ed25519.pem"))
+              .build());
+    }
+
+    @Test
+    @DisplayName("DISABLE: Ed25519 certificate is ignored and 'n' is sent")
+    void policyDisable_Ed25519_EmitsNFlag() {
+      ScramClient client = createBaseBuilder(BARE_AND_PLUS)
+          .channelBindingPolicy(ChannelBindingPolicy.DISABLE)
+          .channelBinding(loadCertificate("/Ed25519.pem"))
+          .build();
+
+      assertEquals("SCRAM-SHA-256", client.getScramMechanism().getName());
+      assertEquals(Gs2CbindFlag.CLIENT_NOT, getGs2Header(client).getChannelBindingFlag());
+    }
+
+    @Test
+    @DisplayName("Certificate followed by channelBinding(String, byte[]): last call wins")
+    void certificateThenData_LastCallWins() {
+      ScramClient client = createBaseBuilder(BARE_AND_PLUS)
+          .channelBindingPolicy(ChannelBindingPolicy.REQUIRE)
+          .channelBinding(loadCertificate("/Ed25519.pem"))
+          .channelBinding("tls-exporter", VALID_CBIND_DATA)
+          .build();
+
+      Gs2Header gs2Header = getGs2Header(client);
+      assertEquals(Gs2CbindFlag.CHANNEL_BINDING_REQUIRED, gs2Header.getChannelBindingFlag());
+      assertEquals("tls-exporter", gs2Header.getChannelBindingName());
+    }
+
+    @Test
+    @DisplayName("channelBinding(String, byte[]) followed by a certificate: last call wins")
+    void dataThenCertificate_LastCallWins() {
+      ScramClient client = createBaseBuilder(BARE_AND_PLUS)
+          .channelBindingPolicy(ChannelBindingPolicy.REQUIRE)
+          .channelBinding("tls-exporter", VALID_CBIND_DATA)
+          .channelBinding(loadCertificate("/SHA512withRSA.pem"))
+          .build();
+
+      Gs2Header gs2Header = getGs2Header(client);
+      assertEquals(Gs2CbindFlag.CHANNEL_BINDING_REQUIRED, gs2Header.getChannelBindingFlag());
+      assertEquals(TlsServerEndpoint.TLS_SERVER_END_POINT, gs2Header.getChannelBindingName());
+    }
+
+    @Test
+    @DisplayName("channelBinding((X509Certificate) null) clears a previously set certificate")
+    void nullCertificate_ClearsCertificate() {
+      ChannelBindingException ex = assertThrows(ChannelBindingException.class,
+          () -> createBaseBuilder(BARE_AND_PLUS)
+              .channelBindingPolicy(ChannelBindingPolicy.REQUIRE)
+              .channelBinding(loadCertificate("/SHA512withRSA.pem"))
+              .channelBinding((X509Certificate) null)
+              .build());
+      assertEquals("Channel binding is required, but no channel binding data or type was provided",
+          ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("channelBinding(null, null) clears a previously set certificate")
+    void nullData_ClearsCertificate() {
+      ScramClient client = createBaseBuilder(BARE_AND_PLUS)
+          .channelBindingPolicy(ChannelBindingPolicy.ALLOW)
+          .channelBinding(loadCertificate("/SHA512withRSA.pem"))
+          .channelBinding(null, null)
+          .build();
+
+      assertEquals("SCRAM-SHA-256", client.getScramMechanism().getName());
+      assertEquals(Gs2CbindFlag.CLIENT_NOT, getGs2Header(client).getChannelBindingFlag());
     }
 
     @Test
@@ -350,8 +440,8 @@ class ChannelBindingNegotiationTest {
     }
 
     @Test
-    @DisplayName("Allows null channel binding certificate")
-    void policyRequire_DualSet_NullCertificate() {
+    @DisplayName("Null certificate and null binding data configure no binding")
+    void nullCertificateAndNullData_NoBinding() {
       assertDoesNotThrow(
           () -> createBaseBuilder(BARE_AND_PLUS)
               .channelBinding(null)

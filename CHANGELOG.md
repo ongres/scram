@@ -9,8 +9,14 @@ All notable changes to this project will be documented in this file.
 - Add `channelBinding(X509Certificate)` convenience overload to the client builder. Passing the
   server's leaf TLS certificate automatically configures `tls-server-end-point` channel binding
   (RFC 5929) without manually computing the binding data. If binding data cannot be derived from
-  the certificate (e.g. EdDSA), the client continues without channel binding under `ALLOW`, and
-  `build()` fails under `REQUIRE` with the underlying cause attached.
+  the certificate (e.g. EdDSA), the client never silently drops channel binding: `build()` fails
+  with the underlying cause attached under `REQUIRE`, or under `ALLOW` when the server advertises a
+  `-PLUS` mechanism; otherwise the client sends the `y` gs2-cbind-flag, which a server that does
+  support channel binding rejects. The two `channelBinding` overloads follow last-call-wins
+  semantics, and passing `null` to either clears any configured binding.
+- Note for implementors: `ScramClient.FinalBuildStage` gained the method above. The builder stage
+  interfaces are not intended to be implemented outside this library, and are now documented as
+  such.
 - Add `ChannelBindingPolicy.of(String)` factory method to resolve a policy by name, accepting
   `"disable"`, `"allow"`, `"require"`, and `"prefer"` (alias for `"allow"`, for PostgreSQL
   `channel_binding=prefer` compatibility).
@@ -43,6 +49,7 @@ All notable changes to this project will be documented in this file.
   `ServerErrorValue` and `TlsServerEndpoint`.
 - Updated Maven plugins, static analysis tools, test dependencies, GitHub Actions, and the Maven
   wrapper (3.10.0).
+- Add a japicmp API compatibility check against the previous release to the `checks` profile.
 
 ## [3.4] - 2026-06-10
 
