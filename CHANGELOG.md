@@ -13,6 +13,9 @@ The public API is source and binary compatible for callers, but some behaviors h
 - When authenticating with a password, a server asking for more than 1,000,000 iterations is now
   rejected with `ScramParseException` in `serverFirstMessage()`. Use `maxIterationCount(int)` to change
   the limit. Salted passwords and client/server keys are not affected.
+- Likewise, a server asking for fewer than 4096 iterations is now rejected. If your server is configured
+  with a lower count (e.g. `scram_iterations` in PostgreSQL), increase it and set the password again, or
+  use `minIterationCount(int)` to change the limit.
 - A failure while processing a server message or creating the client-final-message is now terminal for
   the `ScramClient`: later calls throw `IllegalStateException`. Passing a null or empty message still
   throws `IllegalArgumentException` and does not invalidate the client.
@@ -23,6 +26,8 @@ The public API is source and binary compatible for callers, but some behaviors h
   count and keep the client busy for minutes or, in 3.3 and 3.4, forever, because the loop never ended
   when the count was `Integer.MAX_VALUE`. All previous 3.x versions are affected. If you can not
   upgrade, check `ServerFirstMessage.getIterationCount()` before calling `clientFinalMessage()`.
+- Reject iteration counts lower than 4096 by default. A malicious server could ask for a single iteration
+  to make it much cheaper to guess the password offline from the client proof.
 - Do not allow retrying `serverFinalMessage()` after it fails. In 3.4 the keys were already wiped at
   that point, so the server signature checked by a second call could not be trusted.
 - Copy the password, salted password and client/server keys in the client builder. Previously, clearing
@@ -43,6 +48,9 @@ The public API is source and binary compatible for callers, but some behaviors h
   semantics, and passing `null` to either clears any configured binding.
 - Add `maxIterationCount(int)` to the client builder, to configure the maximum iteration count accepted
   from the server when authenticating with a password (1,000,000 by default).
+- Add `minIterationCount(int)` to the client builder, to reject servers asking for too few iterations
+  when authenticating with a password. A low count makes it cheaper to guess the password offline from
+  the client proof. The default is 4096, the minimum recommended by RFC 7677.
 - Note for implementors: `ScramClient.FinalBuildStage` gained the methods above. The builder stage
   interfaces are not intended to be implemented outside this library, and are now documented as
   such.

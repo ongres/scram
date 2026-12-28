@@ -98,6 +98,12 @@ public final class ScramClient implements MessageFlow {
    */
   private static final int DEFAULT_MAX_ITERATION_COUNT = 1_000_000;
 
+  /**
+   * Default minimum for the iteration count sent by the server: the lowest count that servers should
+   * use according to RFC 5802 and RFC 7677, and the default of PostgreSQL.
+   */
+  private static final int DEFAULT_MIN_ITERATION_COUNT = 4096;
+
   private final ScramMechanism scramMechanism;
   private final Gs2CbindFlag channelBinding;
   private final StringPreparation stringPreparation;
@@ -110,6 +116,7 @@ public final class ScramClient implements MessageFlow {
   private final byte[] cbindData;
   private final String authzid;
   private final String nonce;
+  private final int minIterationCount;
   private final int maxIterationCount;
 
   private Stage currentState = Stage.NONE;
@@ -140,6 +147,7 @@ public final class ScramClient implements MessageFlow {
     this.cbindType = builder.negotiatedCbindType;
     this.cbindData = builder.negotiatedCbindData;
     this.authzid = builder.authzid;
+    this.minIterationCount = builder.minIterationCount;
     this.maxIterationCount = builder.maxIterationCount;
   }
 
@@ -174,7 +182,8 @@ public final class ScramClient implements MessageFlow {
    * @apiNote should be called after {@link #clientFirstMessage()} and can be called only once
    * @param serverFirstMessage The {@code server-first-message}
    * @throws ScramParseException If the message is not a valid server-first-message, or if its
-   *           iteration count exceeds the {@link FinalBuildStage#maxIterationCount(int) maximum}
+   *           iteration count is below the {@link FinalBuildStage#minIterationCount(int) minimum} or
+   *           exceeds the {@link FinalBuildStage#maxIterationCount(int) maximum}
    * @throws IllegalArgumentException If the message is null or empty
    */
   @Override
@@ -190,9 +199,8 @@ public final class ScramClient implements MessageFlow {
           nonce, clientFirstMessage);
       ServerFirstMessage message = serverFirstProcessor.getServerFirstMessage();
       // Only a password has to be salted, pre-computed keys do not depend on the iteration count
-      if (password != null && message.getIterationCount() > maxIterationCount) {
-        throw new ScramParseException("iteration count " + message.getIterationCount()
-            + " exceeds the maximum allowed of " + maxIterationCount);
+      if (password != null) {
+        checkIterationCount(message.getIterationCount());
       }
       this.currentState = Stage.SERVER_FIRST;
       return message;
@@ -201,6 +209,17 @@ public final class ScramClient implements MessageFlow {
         // This client can not be used anymore, so neither can its credentials
         wipe(password, saltedPassword, clientKey, serverKey);
       }
+    }
+  }
+
+  private void checkIterationCount(int iterationCount) throws ScramParseException {
+    if (iterationCount < minIterationCount) {
+      throw new ScramParseException("iteration count " + iterationCount
+          + " is below the minimum allowed of " + minIterationCount);
+    }
+    if (iterationCount > maxIterationCount) {
+      throw new ScramParseException("iteration count " + iterationCount
+          + " exceeds the maximum allowed of " + maxIterationCount);
     }
   }
 
@@ -466,6 +485,29 @@ public final class ScramClient implements MessageFlow {
     FinalBuildStage authzid(@NotNull String authzid);
 
     /**
+     * Sets the minimum iteration count accepted from the server.
+     *
+     * <p>The server chooses the iteration count, and the lower it is, the cheaper it is to guess the
+     * password offline from the client proof. A malicious server, or an attacker impersonating it,
+     * can ask for a very low count to exploit this. If the server asks for less than the minimum,
+     * {@link ScramClient#serverFirstMessage(String)} throws {@link ScramParseException} and no proof
+     * is sent.
+     *
+     * <p>The default value is 4096, the minimum that RFC 7677 recommends for servers. The limit only
+     * applies when authenticating with a password, since a SaltedPassword or ClientKey/ServerKey is
+     * already computed.
+     *
+     * @apiNote Use a lower value only to connect to a server that is configured with fewer iterations,
+     *          preferably over a connection where the identity of the server is verified.
+     *
+     * @param minIterationCount The minimum iteration count. Must be positive and greater than 0, and
+     *        not greater than the {@link #maxIterationCount(int) maximum}
+     * @return {@code this} builder for use in a chained invocation
+     * @throws IllegalArgumentException If minIterationCount is less than 1
+     */
+    FinalBuildStage minIterationCount(int minIterationCount);
+
+    /**
      * Sets the maximum iteration count accepted from the server.
      *
      * <p>The server chooses the iteration count, and the time needed to salt the password grows
@@ -535,7 +577,8 @@ public final class ScramClient implements MessageFlow {
      * @throws IllegalStateException if this method was already called on this builder
      * @throws IllegalArgumentException if a parameter is null or empty, or if the nonce returned by
      *         the {@link #nonceSupplier(Supplier) nonceSupplier} is empty or contains characters not
-     *         permitted by RFC 5802
+     *         permitted by RFC 5802, or if authenticating with a password and the minimum iteration
+     *         count is greater than the maximum
      * @throws MechanismNegotiationException if the local mechanism configuration is incompatible
      *         with the client state engine or missing core fallback options
      * @throws ChannelBindingException if channel binding is required but cannot be established, or
@@ -563,6 +606,7 @@ public final class ScramClient implements MessageFlow {
     StringPreparation stringPreparation = StringPreparation.SASL_PREPARATION;
     X509Certificate serverCertificate;
     int nonceLength = 24;
+    int minIterationCount = DEFAULT_MIN_ITERATION_COUNT;
     int maxIterationCount = DEFAULT_MAX_ITERATION_COUNT;
     String nonce;
     SecureRandom secureRandom;
@@ -655,6 +699,12 @@ public final class ScramClient implements MessageFlow {
     }
 
     @Override
+    public FinalBuildStage minIterationCount(int minIterationCount) {
+      this.minIterationCount = gt0(minIterationCount, "minIterationCount");
+      return this;
+    }
+
+    @Override
     public FinalBuildStage maxIterationCount(int maxIterationCount) {
       this.maxIterationCount = gt0(maxIterationCount, "maxIterationCount");
       return this;
@@ -693,6 +743,9 @@ public final class ScramClient implements MessageFlow {
       this.used = true;
       boolean success = false;
       try {
+        // The limits are not used with pre-computed keys
+        checkArgument(password == null || minIterationCount <= maxIterationCount, "minIterationCount",
+            "it must not be greater than maxIterationCount");
         final SecureRandom random = secureRandom != null ? secureRandom : new SecureRandom();
         this.nonce = nonceSupplier != null
             ? checkValidNonce(nonceSupplier.get())

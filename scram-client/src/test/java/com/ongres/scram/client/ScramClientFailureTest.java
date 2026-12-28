@@ -220,6 +220,7 @@ class ScramClientFailureTest {
         .build());
 
     ScramClient client = rfcNonce(user().password(RfcExampleSha1.PASSWORD.toCharArray()))
+        .minIterationCount(1)
         .maxIterationCount(RfcExampleSha1.SERVER_ITERATIONS - 1)
         .build();
     client.clientFirstMessage();
@@ -231,6 +232,64 @@ class ScramClientFailureTest {
   void maxIterationCountIgnoredForPreComputedKeys() throws Exception {
     assertRfcExchange(
         rfcNonce(user().saltedPassword(rfcSaltedPassword())).maxIterationCount(1).build());
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = { 1, 4095 })
+  void defaultMinIterationCount(int iterationCount) throws Exception {
+    ScramClient client = passwordClient();
+    client.clientFirstMessage();
+    assertThrows(ScramParseException.class,
+        () -> client.serverFirstMessage(serverFirst(iterationCount)));
+    assertThrows(IllegalStateException.class, client::clientFinalMessage);
+
+    // It can be lowered for servers configured with fewer iterations
+    ScramClient lenient = rfcNonce(user().password(RfcExampleSha1.PASSWORD.toCharArray()))
+        .minIterationCount(iterationCount)
+        .build();
+    lenient.clientFirstMessage();
+    assertEquals(iterationCount,
+        lenient.serverFirstMessage(serverFirst(iterationCount)).getIterationCount());
+  }
+
+  @Test
+  void customMinIterationCount() throws Exception {
+    // The limit is inclusive
+    assertRfcExchange(rfcNonce(user().password(RfcExampleSha1.PASSWORD.toCharArray()))
+        .minIterationCount(RfcExampleSha1.SERVER_ITERATIONS)
+        .build());
+
+    ScramClient client = rfcNonce(user().password(RfcExampleSha1.PASSWORD.toCharArray()))
+        .minIterationCount(RfcExampleSha1.SERVER_ITERATIONS + 1)
+        .build();
+    client.clientFirstMessage();
+    ScramParseException ex = assertThrows(ScramParseException.class,
+        () -> client.serverFirstMessage(RfcExampleSha1.SERVER_FIRST_MESSAGE));
+    assertTrue(ex.getMessage().contains("below the minimum"), ex.getMessage());
+    // No proof can be obtained from this client
+    assertThrows(IllegalStateException.class, client::clientFinalMessage);
+  }
+
+  @Test
+  void minIterationCountIgnoredForPreComputedKeys() throws Exception {
+    assertRfcExchange(rfcNonce(user().saltedPassword(rfcSaltedPassword()))
+        .minIterationCount(RfcExampleSha1.SERVER_ITERATIONS + 1).build());
+  }
+
+  @Test
+  void minIterationCountGreaterThanMax() {
+    FinalBuildStage builder = user().password(RfcExampleSha1.PASSWORD.toCharArray())
+        .minIterationCount(4097)
+        .maxIterationCount(4096);
+    assertThrows(IllegalArgumentException.class, builder::build);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = { 0, -1 })
+  void invalidMinIterationCount(int minIterationCount) {
+    FinalBuildStage builder = user().password(RfcExampleSha1.PASSWORD.toCharArray());
+    assertThrows(IllegalArgumentException.class,
+        () -> builder.minIterationCount(minIterationCount));
   }
 
   @ParameterizedTest
