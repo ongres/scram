@@ -92,6 +92,12 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class ScramClient implements MessageFlow {
 
+  /**
+   * Default limit for the iteration count sent by the server: well above the counts used in
+   * practice, but still bounding the time a server can make the client spend.
+   */
+  private static final int DEFAULT_MAX_ITERATION_COUNT = 1_000_000;
+
   private final ScramMechanism scramMechanism;
   private final Gs2CbindFlag channelBinding;
   private final StringPreparation stringPreparation;
@@ -104,6 +110,7 @@ public final class ScramClient implements MessageFlow {
   private final byte[] cbindData;
   private final String authzid;
   private final String nonce;
+  private final int maxIterationCount;
 
   private Stage currentState = Stage.NONE;
   private ClientFirstMessage clientFirstMessage;
@@ -133,6 +140,7 @@ public final class ScramClient implements MessageFlow {
     this.cbindType = builder.negotiatedCbindType;
     this.cbindData = builder.negotiatedCbindData;
     this.authzid = builder.authzid;
+    this.maxIterationCount = builder.maxIterationCount;
   }
 
   /**
@@ -165,7 +173,8 @@ public final class ScramClient implements MessageFlow {
    *
    * @apiNote should be called after {@link #clientFirstMessage()} and can be called only once
    * @param serverFirstMessage The {@code server-first-message}
-   * @throws ScramParseException If the message is not a valid server-first-message
+   * @throws ScramParseException If the message is not a valid server-first-message, or if its
+   *           iteration count exceeds the {@link FinalBuildStage#maxIterationCount(int) maximum}
    * @throws IllegalArgumentException If the message is null or empty
    */
   @Override
@@ -180,6 +189,11 @@ public final class ScramClient implements MessageFlow {
       this.serverFirstProcessor = new ServerFirstProcessor(scramMechanism, stringPreparation, serverFirstMessage,
           nonce, clientFirstMessage);
       ServerFirstMessage message = serverFirstProcessor.getServerFirstMessage();
+      // Only a password has to be salted, pre-computed keys do not depend on the iteration count
+      if (password != null && message.getIterationCount() > maxIterationCount) {
+        throw new ScramParseException("iteration count " + message.getIterationCount()
+            + " exceeds the maximum allowed of " + maxIterationCount);
+      }
       this.currentState = Stage.SERVER_FIRST;
       return message;
     } finally {
@@ -452,6 +466,23 @@ public final class ScramClient implements MessageFlow {
     FinalBuildStage authzid(@NotNull String authzid);
 
     /**
+     * Sets the maximum iteration count accepted from the server.
+     *
+     * <p>The server chooses the iteration count, and the time needed to salt the password grows
+     * linearly with it, so a limit prevents a malicious server from keeping the client busy. If the
+     * server asks for more, {@link ScramClient#serverFirstMessage(String)} throws
+     * {@link ScramParseException} before doing any expensive computation.
+     *
+     * <p>The default value is 1,000,000. The limit only applies when authenticating with a password,
+     * since a SaltedPassword or ClientKey/ServerKey is already computed.
+     *
+     * @param maxIterationCount The maximum iteration count. Must be positive and greater than 0
+     * @return {@code this} builder for use in a chained invocation
+     * @throws IllegalArgumentException If maxIterationCount is less than 1
+     */
+    FinalBuildStage maxIterationCount(int maxIterationCount);
+
+    /**
      * Sets a non-default length for the nonce generation.
      *
      * <p>The default value is 24. This call overwrites the length used for the client nonce.
@@ -532,6 +563,7 @@ public final class ScramClient implements MessageFlow {
     StringPreparation stringPreparation = StringPreparation.SASL_PREPARATION;
     X509Certificate serverCertificate;
     int nonceLength = 24;
+    int maxIterationCount = DEFAULT_MAX_ITERATION_COUNT;
     String nonce;
     SecureRandom secureRandom;
     String username;
@@ -619,6 +651,12 @@ public final class ScramClient implements MessageFlow {
       checkNotNull(scramMechanisms, "scramMechanisms");
       checkArgument(!scramMechanisms.isEmpty(), "scramMechanisms");
       this.scramMechanisms = new ArrayList<>(scramMechanisms);
+      return this;
+    }
+
+    @Override
+    public FinalBuildStage maxIterationCount(int maxIterationCount) {
+      this.maxIterationCount = gt0(maxIterationCount, "maxIterationCount");
       return this;
     }
 

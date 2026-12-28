@@ -569,6 +569,7 @@
                 <excludes>
                   <!-- Reviewed: builder stage interfaces are not intended for client implementation -->
                   <exclude>com.ongres.scram.client.ScramClient$FinalBuildStage#channelBinding(java.security.cert.X509Certificate)</exclude>
+                  <exclude>com.ongres.scram.client.ScramClient$FinalBuildStage#maxIterationCount(int)</exclude>
                 </excludes>
               </parameter>
             </configuration>

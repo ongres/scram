@@ -111,7 +111,9 @@ final class CryptoUtil {
     boolean success = false;
 
     try {
-      for (int i = 2; i <= iterationCount; i++) {
+      // U1 is already computed. The strict comparison keeps the counter from overflowing (and the
+      // loop from never ending) when iterationCount is Integer.MAX_VALUE.
+      for (int i = 1; i < iterationCount; i++) {
         if ((i & (INTERRUPT_CHECK_STRIDE - 1)) == 0 && Thread.currentThread().isInterrupted()) {
           throw new ScramInterruptedException("PBKDF2 computation interrupted at iteration " + i);
         }

@@ -10,12 +10,19 @@ The public API is source and binary compatible for callers, but some behaviors h
 
 - The client builder is now single-use: a second call to `build()`, even after a failed one, throws
   `IllegalStateException`. Create a new builder for every authentication.
+- When authenticating with a password, a server asking for more than 1,000,000 iterations is now
+  rejected with `ScramParseException` in `serverFirstMessage()`. Use `maxIterationCount(int)` to change
+  the limit. Salted passwords and client/server keys are not affected.
 - A failure while processing a server message or creating the client-final-message is now terminal for
   the `ScramClient`: later calls throw `IllegalStateException`. Passing a null or empty message still
   throws `IllegalArgumentException` and does not invalidate the client.
 
 ### :lock: Security
 
+- Limit the iteration count accepted from the server. A malicious server could ask for a very large
+  count and keep the client busy for minutes or, in 3.3 and 3.4, forever, because the loop never ended
+  when the count was `Integer.MAX_VALUE`. All previous 3.x versions are affected. If you can not
+  upgrade, check `ServerFirstMessage.getIterationCount()` before calling `clientFinalMessage()`.
 - Do not allow retrying `serverFinalMessage()` after it fails. In 3.4 the keys were already wiped at
   that point, so the server signature checked by a second call could not be trusted.
 - Copy the password, salted password and client/server keys in the client builder. Previously, clearing
@@ -34,7 +41,9 @@ The public API is source and binary compatible for callers, but some behaviors h
   `-PLUS` mechanism; otherwise the client sends the `y` gs2-cbind-flag, which a server that does
   support channel binding rejects. The two `channelBinding` overloads follow last-call-wins
   semantics, and passing `null` to either clears any configured binding.
-- Note for implementors: `ScramClient.FinalBuildStage` gained the method above. The builder stage
+- Add `maxIterationCount(int)` to the client builder, to configure the maximum iteration count accepted
+  from the server when authenticating with a password (1,000,000 by default).
+- Note for implementors: `ScramClient.FinalBuildStage` gained the methods above. The builder stage
   interfaces are not intended to be implemented outside this library, and are now documented as
   such.
 - Add `ChannelBindingPolicy.of(String)` factory method to resolve a policy by name, accepting

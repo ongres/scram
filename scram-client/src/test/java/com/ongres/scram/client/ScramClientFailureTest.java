@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.Base64;
@@ -26,7 +27,8 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Behavior of the client when a step fails, and how the credentials are copied and wiped.
+ * Behavior of the client when a step fails and when the server asks for too many iterations, and how
+ * the credentials are copied and wiped.
  */
 class ScramClientFailureTest {
 
@@ -197,6 +199,46 @@ class ScramClientFailureTest {
     }
     // The array of the caller is never modified
     assertArrayEquals(rfcSaltedPassword(), key);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = { 1_000_001, Integer.MAX_VALUE })
+  void defaultMaxIterationCount(int iterationCount) {
+    ScramClient client = passwordClient();
+    client.clientFirstMessage();
+    ScramParseException ex = assertThrows(ScramParseException.class,
+        () -> client.serverFirstMessage(serverFirst(iterationCount)));
+    assertTrue(ex.getMessage().contains("exceeds the maximum"), ex.getMessage());
+    assertThrows(IllegalStateException.class, client::clientFinalMessage);
+  }
+
+  @Test
+  void customMaxIterationCount() throws Exception {
+    // The limit is inclusive
+    assertRfcExchange(rfcNonce(user().password(RfcExampleSha1.PASSWORD.toCharArray()))
+        .maxIterationCount(RfcExampleSha1.SERVER_ITERATIONS)
+        .build());
+
+    ScramClient client = rfcNonce(user().password(RfcExampleSha1.PASSWORD.toCharArray()))
+        .maxIterationCount(RfcExampleSha1.SERVER_ITERATIONS - 1)
+        .build();
+    client.clientFirstMessage();
+    assertThrows(ScramParseException.class,
+        () -> client.serverFirstMessage(RfcExampleSha1.SERVER_FIRST_MESSAGE));
+  }
+
+  @Test
+  void maxIterationCountIgnoredForPreComputedKeys() throws Exception {
+    assertRfcExchange(
+        rfcNonce(user().saltedPassword(rfcSaltedPassword())).maxIterationCount(1).build());
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = { 0, -1 })
+  void invalidMaxIterationCount(int maxIterationCount) {
+    FinalBuildStage builder = user().password(RfcExampleSha1.PASSWORD.toCharArray());
+    assertThrows(IllegalArgumentException.class,
+        () -> builder.maxIterationCount(maxIterationCount));
   }
 
 }
