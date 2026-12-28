@@ -5,6 +5,7 @@
 
 package com.ongres.scram.client;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -25,7 +26,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Behavior of the client when a step fails, and how the credentials are copied.
+ * Behavior of the client when a step fails, and how the credentials are copied and wiped.
  */
 class ScramClientFailureTest {
 
@@ -154,6 +155,48 @@ class ScramClientFailureTest {
     assertThrows(IllegalStateException.class, builder::build);
     // The rejected call must not wipe the credentials now owned by the first client
     assertRfcExchange(client);
+  }
+
+  @Test
+  void failedBuildWipesCredentials() {
+    FinalBuildStage builder = user().password(RfcExampleSha1.PASSWORD.toCharArray())
+        .channelBindingPolicy(ChannelBindingPolicy.REQUIRE);
+    char[] copy = ((ScramClient.Builder) builder).password;
+    assertThrows(ChannelBindingException.class, builder::build);
+    assertArrayEquals(new char[copy.length], copy);
+    builder.channelBindingPolicy(ChannelBindingPolicy.ALLOW);
+    assertThrows(IllegalStateException.class, builder::build);
+  }
+
+  /** The client takes over the arrays of the builder, so checking those covers both. */
+  @ParameterizedTest(name = "server-first-message fails: {0}")
+  @ValueSource(booleans = { true, false })
+  void clientWipesCredentials(boolean serverFirstFails) throws Exception {
+    byte[] key = rfcSaltedPassword();
+    for (FinalBuildStage stage : Arrays.asList(
+        user().password(RfcExampleSha1.PASSWORD.toCharArray()),
+        user().saltedPassword(key),
+        user().clientAndServerKey(key, key))) {
+      ScramClient.Builder builder = (ScramClient.Builder) rfcNonce(stage);
+      ScramClient client = builder.build();
+      client.clientFirstMessage();
+      if (serverFirstFails) {
+        assertThrows(ScramParseException.class, () -> client.serverFirstMessage("invalid"));
+      } else {
+        client.serverFirstMessage(RfcExampleSha1.SERVER_FIRST_MESSAGE);
+        client.clientFinalMessage();
+      }
+      if (builder.password != null) {
+        assertArrayEquals(new char[builder.password.length], builder.password);
+      }
+      for (byte[] copy : Arrays.asList(builder.saltedPassword, builder.clientKey, builder.serverKey)) {
+        if (copy != null) {
+          assertArrayEquals(new byte[copy.length], copy);
+        }
+      }
+    }
+    // The array of the caller is never modified
+    assertArrayEquals(rfcSaltedPassword(), key);
   }
 
 }

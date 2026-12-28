@@ -21,6 +21,8 @@ The public API is source and binary compatible for callers, but some behaviors h
 - Copy the password, salted password and client/server keys in the client builder. Previously, clearing
   the original arrays also cleared the credentials of a client built afterwards, so its check of the
   server signature could not be trusted.
+- Wipe the credentials when `build()` or `serverFirstMessage()` fails, and wipe the normalized copy of
+  the password after computing the salted password.
 
 ### :rocket: New features
 

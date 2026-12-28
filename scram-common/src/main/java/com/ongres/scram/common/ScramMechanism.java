@@ -217,6 +217,11 @@ public enum ScramMechanism {
     } catch (NoSuchAlgorithmException ex) {
       throw new ScramRuntimeException(
           "Unsupported " + hmacAlgorithmName + " for " + mechanismName, ex);
+    } finally {
+      // The preparation may return the same array it was given, which belongs to the caller
+      if (normalizedPassword != password) { //NOPMD
+        Arrays.fill(normalizedPassword, (char) 0);
+      }
     }
   }
 

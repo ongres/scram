@@ -175,11 +175,19 @@ public final class ScramClient implements MessageFlow {
       throw new IllegalStateException("Invalid state for processing server first message");
     }
     checkNotEmpty(serverFirstMessage, "serverFirstMessage");
-    this.currentState = Stage.FAILED; //NOPMD until this step succeeds
-    this.serverFirstProcessor = new ServerFirstProcessor(scramMechanism, stringPreparation, serverFirstMessage, nonce,
-        clientFirstMessage);
-    this.currentState = Stage.SERVER_FIRST;
-    return serverFirstProcessor.getServerFirstMessage();
+    this.currentState = Stage.FAILED; // until this step succeeds
+    try {
+      this.serverFirstProcessor = new ServerFirstProcessor(scramMechanism, stringPreparation, serverFirstMessage,
+          nonce, clientFirstMessage);
+      ServerFirstMessage message = serverFirstProcessor.getServerFirstMessage();
+      this.currentState = Stage.SERVER_FIRST;
+      return message;
+    } finally {
+      if (currentState == Stage.FAILED) {
+        // This client can not be used anymore, so neither can its credentials
+        wipe(password, saltedPassword, clientKey, serverKey);
+      }
+    }
   }
 
   /**
@@ -204,18 +212,7 @@ public final class ScramClient implements MessageFlow {
       }
     } finally {
       // Wipe the sensitive data, even if an exception was thrown above
-      if (password != null) {
-        Arrays.fill(password, (char) 0);
-      }
-      if (saltedPassword != null) {
-        Arrays.fill(saltedPassword, (byte) 0);
-      }
-      if (clientKey != null) {
-        Arrays.fill(clientKey, (byte) 0);
-      }
-      if (serverKey != null) {
-        Arrays.fill(serverKey, (byte) 0);
-      }
+      wipe(password, saltedPassword, clientKey, serverKey);
     }
     ClientFinalMessage clientFinalMessage = clientFinalProcessor.clientFinalMessage(cbindData);
     this.currentState = Stage.CLIENT_FINAL;
@@ -245,6 +242,17 @@ public final class ScramClient implements MessageFlow {
     ServerFinalMessage receiveServerFinalMessage = clientFinalProcessor.receiveServerFinalMessage(serverFinalMessage);
     this.currentState = Stage.SERVER_FINAL;
     return receiveServerFinalMessage;
+  }
+
+  static void wipe(char @Nullable [] password, byte @Nullable []... keys) {
+    if (password != null) {
+      Arrays.fill(password, (char) 0);
+    }
+    for (byte[] key : keys) {
+      if (key != null) {
+        Arrays.fill(key, (byte) 0);
+      }
+    }
   }
 
   /**
@@ -489,7 +497,8 @@ public final class ScramClient implements MessageFlow {
      * with the server.
      *
      * <p>This method can be called only once, even if it fails: the credentials are handed over to the
-     * client. Use a new builder for every authentication.
+     * client, or wiped on failure, so the builder does not keep them in memory. Use a new builder for
+     * every authentication.
      *
      * @return a ScramClient instance configured with the specified parameters
      * @throws IllegalStateException if this method was already called on this builder
@@ -644,12 +653,21 @@ public final class ScramClient implements MessageFlow {
         throw new IllegalStateException("build() was already called, use a new builder for every client");
       }
       this.used = true;
-      final SecureRandom random = secureRandom != null ? secureRandom : new SecureRandom();
-      this.nonce = nonceSupplier != null
-          ? checkValidNonce(nonceSupplier.get())
-          : ScramFunctions.nonce(nonceLength, random);
-      this.selectedScramMechanism = mechanismNegotiation();
-      return new ScramClient(this);
+      boolean success = false;
+      try {
+        final SecureRandom random = secureRandom != null ? secureRandom : new SecureRandom();
+        this.nonce = nonceSupplier != null
+            ? checkValidNonce(nonceSupplier.get())
+            : ScramFunctions.nonce(nonceLength, random);
+        this.selectedScramMechanism = mechanismNegotiation();
+        final ScramClient client = new ScramClient(this);
+        success = true;
+        return client;
+      } finally {
+        if (!success) {
+          wipe(password, saltedPassword, clientKey, serverKey);
+        }
+      }
     }
 
     // RFC 5802 Section 7: printable = %x21-2B / %x2D-7E (printable ASCII excluding comma)
