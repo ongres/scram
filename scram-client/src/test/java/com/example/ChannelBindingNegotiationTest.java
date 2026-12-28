@@ -176,46 +176,6 @@ class ChannelBindingNegotiationTest {
       Gs2Header gs2Header = getGs2Header(client);
       assertEquals(Gs2CbindFlag.CLIENT_NOT, gs2Header.getChannelBindingFlag());
     }
-
-    @Test
-    @DisplayName("REQUIRE: A second build() on the same builder still establishes the bound session")
-    void policyRequire_SecondBuild_EstablishesPFlag() {
-      ScramClient.FinalBuildStage builder = createBaseBuilder(BARE_AND_PLUS)
-          .channelBindingPolicy(ChannelBindingPolicy.REQUIRE)
-          .channelBinding(TlsServerEndpoint.TLS_SERVER_END_POINT, VALID_CBIND_DATA);
-      builder.build();
-      ScramClient client = builder.build();
-
-      assertEquals("SCRAM-SHA-256-PLUS", client.getScramMechanism().getName());
-      assertEquals(Gs2CbindFlag.CHANNEL_BINDING_REQUIRED,
-          getGs2Header(client).getChannelBindingFlag());
-    }
-
-    @Test
-    @DisplayName("ALLOW after REQUIRE on the same builder still upgrades to channel binding")
-    void policyAllow_AfterRequireBuild_UpgradesToPFlag() {
-      ScramClient.FinalBuildStage builder = createBaseBuilder(BARE_AND_PLUS)
-          .channelBindingPolicy(ChannelBindingPolicy.REQUIRE)
-          .channelBinding(TlsServerEndpoint.TLS_SERVER_END_POINT, VALID_CBIND_DATA);
-      builder.build();
-      ScramClient client = builder.channelBindingPolicy(ChannelBindingPolicy.ALLOW).build();
-
-      assertEquals("SCRAM-SHA-256-PLUS", client.getScramMechanism().getName());
-      assertEquals(Gs2CbindFlag.CHANNEL_BINDING_REQUIRED,
-          getGs2Header(client).getChannelBindingFlag());
-    }
-
-    @Test
-    @DisplayName("ALLOW: A second build() against a bare-only server still emits the 'y' flag")
-    void policyAllow_SecondBuild_ServerNoPlus_EmitsYFlag() {
-      ScramClient.FinalBuildStage builder = createBaseBuilder(BARE_ONLY)
-          .channelBinding(TlsServerEndpoint.TLS_SERVER_END_POINT, VALID_CBIND_DATA);
-      ScramClient first = builder.build();
-      ScramClient second = builder.build();
-
-      assertEquals(Gs2CbindFlag.CLIENT_YES_SERVER_NOT, getGs2Header(first).getChannelBindingFlag());
-      assertEquals(Gs2CbindFlag.CLIENT_YES_SERVER_NOT, getGs2Header(second).getChannelBindingFlag());
-    }
   }
 
   @Nested
@@ -412,34 +372,6 @@ class ChannelBindingNegotiationTest {
     }
 
     @Test
-    @DisplayName("Builder can be reused after build() with a certificate")
-    void builderReuse_WithCertificate() {
-      ScramClient.FinalBuildStage builder = createBaseBuilder(BARE_AND_PLUS)
-          .channelBindingPolicy(ChannelBindingPolicy.REQUIRE)
-          .channelBinding(loadCertificate("/SHA256withECDSA.pem"));
-      builder.build();
-
-      ScramClient client = assertDoesNotThrow(
-          () -> builder.channelBinding(loadCertificate("/SHA512withRSA.pem")).build());
-      Gs2Header gs2Header = getGs2Header(client);
-      assertEquals(Gs2CbindFlag.CHANNEL_BINDING_REQUIRED, gs2Header.getChannelBindingFlag());
-      assertEquals(TlsServerEndpoint.TLS_SERVER_END_POINT, gs2Header.getChannelBindingName());
-    }
-
-    @Test
-    @DisplayName("build() under DISABLE does not discard the configured binding data")
-    void builderReuse_DisableThenAllow() {
-      ScramClient.FinalBuildStage builder = createBaseBuilder(BARE_AND_PLUS)
-          .channelBindingPolicy(ChannelBindingPolicy.DISABLE)
-          .channelBinding(TlsServerEndpoint.TLS_SERVER_END_POINT, VALID_CBIND_DATA);
-      assertEquals(Gs2CbindFlag.CLIENT_NOT, getGs2Header(builder.build()).getChannelBindingFlag());
-
-      ScramClient client = builder.channelBindingPolicy(ChannelBindingPolicy.ALLOW).build();
-      assertEquals("SCRAM-SHA-256-PLUS", client.getScramMechanism().getName());
-      assertEquals(Gs2CbindFlag.CHANNEL_BINDING_REQUIRED, getGs2Header(client).getChannelBindingFlag());
-    }
-
-    @Test
     @DisplayName("Null certificate and null binding data configure no binding")
     void nullCertificateAndNullData_NoBinding() {
       assertDoesNotThrow(
@@ -505,20 +437,6 @@ class ChannelBindingNegotiationTest {
               .channelBinding(TlsServerEndpoint.TLS_SERVER_END_POINT, VALID_CBIND_DATA)
               .build());
       assertEquals("A non-PLUS mechanism was not advertised by the server", ex.getMessage());
-    }
-
-    @Test
-    @DisplayName("REQUIRE after a failed DISABLE build on the same builder still uses the channel binding data")
-    void policyRequire_AfterFailedDisableBuild_UsesChannelData() {
-      ScramClient.FinalBuildStage builder = createBaseBuilder(PLUS_ONLY)
-          .channelBindingPolicy(ChannelBindingPolicy.DISABLE)
-          .channelBinding(TlsServerEndpoint.TLS_SERVER_END_POINT, VALID_CBIND_DATA);
-      assertThrows(MechanismNegotiationException.class, builder::build);
-      ScramClient client = builder.channelBindingPolicy(ChannelBindingPolicy.REQUIRE).build();
-
-      assertEquals("SCRAM-SHA-256-PLUS", client.getScramMechanism().getName());
-      assertEquals(Gs2CbindFlag.CHANNEL_BINDING_REQUIRED,
-          getGs2Header(client).getChannelBindingFlag());
     }
   }
 

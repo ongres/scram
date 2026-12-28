@@ -8,6 +8,8 @@ All notable changes to this project will be documented in this file.
 
 The public API is source and binary compatible for callers, but some behaviors have changed:
 
+- The client builder is now single-use: a second call to `build()`, even after a failed one, throws
+  `IllegalStateException`. Create a new builder for every authentication.
 - A failure while processing a server message or creating the client-final-message is now terminal for
   the `ScramClient`: later calls throw `IllegalStateException`. Passing a null or empty message still
   throws `IllegalArgumentException` and does not invalidate the client.
@@ -16,6 +18,9 @@ The public API is source and binary compatible for callers, but some behaviors h
 
 - Do not allow retrying `serverFinalMessage()` after it fails. In 3.4 the keys were already wiped at
   that point, so the server signature checked by a second call could not be trusted.
+- Copy the password, salted password and client/server keys in the client builder. Previously, clearing
+  the original arrays also cleared the credentials of a client built afterwards, so its check of the
+  server signature could not be trusted.
 
 ### :rocket: New features
 
@@ -45,8 +50,6 @@ The public API is source and binary compatible for callers, but some behaviors h
 - Validate the nonce returned by a custom `nonceSupplier` in the client builder: `build()` now throws
   `IllegalArgumentException` if it is empty or contains characters not permitted by RFC 5802,
   instead of producing an invalid client-first-message.
-- The client builder no longer discards the configured channel binding during `build()` (under
-  `DISABLE` or when falling back to a non-PLUS mechanism), so a builder can be reused.
 
 ### :building_construction: Improvements
 

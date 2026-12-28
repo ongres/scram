@@ -6,6 +6,7 @@
 package com.ongres.scram.client;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Arrays;
@@ -24,7 +25,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Behavior of the client when a step fails.
+ * Behavior of the client when a step fails, and how the credentials are copied.
  */
 class ScramClientFailureTest {
 
@@ -44,9 +45,22 @@ class ScramClientFailureTest {
     return rfcNonce(user().password(RfcExampleSha1.PASSWORD.toCharArray())).build();
   }
 
+  private static byte[] rfcSaltedPassword() {
+    return ScramFunctions.saltedPassword(MECHANISM, StringPreparation.SASL_PREPARATION,
+        RfcExampleSha1.PASSWORD.toCharArray(),
+        Base64.getDecoder().decode(RfcExampleSha1.SERVER_SALT), RfcExampleSha1.SERVER_ITERATIONS);
+  }
+
   private static String serverFirst(int iterationCount) {
     return "r=" + RfcExampleSha1.FULL_NONCE + ",s=" + RfcExampleSha1.SERVER_SALT
         + ",i=" + iterationCount;
+  }
+
+  private static void assertRfcExchange(ScramClient client) throws Exception {
+    client.clientFirstMessage();
+    client.serverFirstMessage(RfcExampleSha1.SERVER_FIRST_MESSAGE);
+    assertEquals(RfcExampleSha1.CLIENT_FINAL_MESSAGE, client.clientFinalMessage().toString());
+    client.serverFinalMessage(RfcExampleSha1.SERVER_FINAL_MESSAGE);
   }
 
   @ParameterizedTest(name = "failed server-final-message: ''{0}''")
@@ -103,6 +117,43 @@ class ScramClientFailureTest {
       Thread.interrupted(); // don't leak the flag into other tests
     }
     assertThrows(IllegalStateException.class, client::clientFinalMessage);
+  }
+
+  @Test
+  void clearedPasswordDoesNotAffectBuilder() throws Exception {
+    char[] password = RfcExampleSha1.PASSWORD.toCharArray();
+    // POSTGRESQL_PREPARATION would accept the cleared password
+    FinalBuildStage builder = rfcNonce(user().password(password))
+        .stringPreparation(StringPreparation.POSTGRESQL_PREPARATION);
+    Arrays.fill(password, (char) 0);
+    assertRfcExchange(builder.build());
+  }
+
+  @Test
+  void clearedSaltedPasswordDoesNotAffectBuilder() throws Exception {
+    byte[] saltedPassword = rfcSaltedPassword();
+    FinalBuildStage builder = rfcNonce(user().saltedPassword(saltedPassword));
+    Arrays.fill(saltedPassword, (byte) 0);
+    assertRfcExchange(builder.build());
+  }
+
+  @Test
+  void clearedKeysDoNotAffectBuilder() throws Exception {
+    byte[] clientKey = ScramFunctions.clientKey(MECHANISM, rfcSaltedPassword());
+    byte[] serverKey = ScramFunctions.serverKey(MECHANISM, rfcSaltedPassword());
+    FinalBuildStage builder = rfcNonce(user().clientAndServerKey(clientKey, serverKey));
+    Arrays.fill(clientKey, (byte) 0);
+    Arrays.fill(serverKey, (byte) 0);
+    assertRfcExchange(builder.build());
+  }
+
+  @Test
+  void builderIsSingleUse() throws Exception {
+    FinalBuildStage builder = rfcNonce(user().password(RfcExampleSha1.PASSWORD.toCharArray()));
+    ScramClient client = builder.build();
+    assertThrows(IllegalStateException.class, builder::build);
+    // The rejected call must not wipe the credentials now owned by the first client
+    assertRfcExchange(client);
   }
 
 }

@@ -123,10 +123,12 @@ public final class ScramClient implements MessageFlow {
     this.scramMechanism = builder.selectedScramMechanism;
     this.stringPreparation = builder.stringPreparation;
     this.username = builder.username;
-    this.password = builder.password != null ? builder.password.clone() : null;
-    this.saltedPassword = builder.saltedPassword != null ? builder.saltedPassword.clone() : null;
-    this.clientKey = builder.clientKey != null ? builder.clientKey.clone() : null;
-    this.serverKey = builder.serverKey != null ? builder.serverKey.clone() : null;
+    // The builder is single-use and already holds private copies: take them over instead of cloning,
+    // so there is only one copy to wipe
+    this.password = builder.password;
+    this.saltedPassword = builder.saltedPassword;
+    this.clientKey = builder.clientKey;
+    this.serverKey = builder.serverKey;
     this.nonce = builder.nonce;
     this.cbindType = builder.negotiatedCbindType;
     this.cbindData = builder.negotiatedCbindData;
@@ -246,7 +248,8 @@ public final class ScramClient implements MessageFlow {
   }
 
   /**
-   * Creates a builder for {@link ScramClient ScramClient} instances.
+   * Creates a builder for a {@link ScramClient ScramClient} instance. A builder creates a single
+   * client, use a new one for every authentication.
    *
    * @return Builder instance to contruct a {@link ScramClient ScramClient}
    */
@@ -299,6 +302,8 @@ public final class ScramClient implements MessageFlow {
     /**
      * Sets the password.
      *
+     * <p>The array is copied, so the caller can clear it as soon as this method returns.
+     *
      * @param password the required password
      * @return {@code this} builder for use in a chained invocation
      */
@@ -307,6 +312,8 @@ public final class ScramClient implements MessageFlow {
     /**
      * Sets the SaltedPassword.
      *
+     * <p>The array is copied, so the caller can clear it as soon as this method returns.
+     *
      * @param saltedPassword the required SaltedPassword
      * @return {@code this} builder for use in a chained invocation
      */
@@ -314,6 +321,8 @@ public final class ScramClient implements MessageFlow {
 
     /**
      * Sets the ClientKey/ServerKey.
+     *
+     * <p>The arrays are copied, so the caller can clear them as soon as this method returns.
      *
      * @param clientKey the required ClientKey
      * @param serverKey the required ServerKey
@@ -479,7 +488,11 @@ public final class ScramClient implements MessageFlow {
      * Returns the fully constructed {@link ScramClient} ready to start the message flow
      * with the server.
      *
+     * <p>This method can be called only once, even if it fails: the credentials are handed over to the
+     * client. Use a new builder for every authentication.
+     *
      * @return a ScramClient instance configured with the specified parameters
+     * @throws IllegalStateException if this method was already called on this builder
      * @throws IllegalArgumentException if a parameter is null or empty, or if the nonce returned by
      *         the {@link #nonceSupplier(Supplier) nonceSupplier} is empty or contains characters not
      *         permitted by RFC 5802
@@ -494,11 +507,11 @@ public final class ScramClient implements MessageFlow {
   }
 
   /**
-   * Builds instances of type {@link ScramClient}. Initialize attributes and then invoke
-   * the {@link #build()} method to create an instance.
+   * Builds an instance of type {@link ScramClient}. Initialize attributes and then invoke
+   * the {@link #build()} method, only once, to create the instance.
    *
-   * @apiNote {@code Builder} is not thread-safe and generally should not be stored in a field or
-   *          collection, but instead used immediately to create instances.
+   * @apiNote {@code Builder} is not thread-safe and should not be stored in a field or collection,
+   *          but instead used immediately to create the instance.
    */
   static final class Builder
       implements MechanismsBuildStage, UsernameBuildStage, PasswordBuildStage, FinalBuildStage {
@@ -523,6 +536,7 @@ public final class ScramClient implements MessageFlow {
     byte[] negotiatedCbindData;
     String authzid;
     Supplier<String> nonceSupplier;
+    private boolean used;
 
     private Builder() {
       // called from ScramClient.builder()
@@ -572,21 +586,21 @@ public final class ScramClient implements MessageFlow {
 
     @Override
     public FinalBuildStage password(char @NotNull [] password) {
-      this.password = checkNotEmpty(password, "password");
+      this.password = checkNotEmpty(password, "password").clone();
       return this;
     }
 
     @Override
     public FinalBuildStage saltedPassword(byte @NotNull [] saltedPassword) {
-      this.saltedPassword = checkNotNull(saltedPassword, "saltedPassword");
+      this.saltedPassword = checkNotNull(saltedPassword, "saltedPassword").clone();
       return this;
     }
 
     @Override
     public FinalBuildStage clientAndServerKey(byte @NotNull [] clientKey,
         byte @NotNull [] serverKey) {
-      this.clientKey = checkNotNull(clientKey, "clientKey");
-      this.serverKey = checkNotNull(serverKey, "serverKey");
+      this.clientKey = checkNotNull(clientKey, "clientKey").clone();
+      this.serverKey = checkNotNull(serverKey, "serverKey").clone();
       return this;
     }
 
@@ -626,6 +640,10 @@ public final class ScramClient implements MessageFlow {
 
     @Override
     public ScramClient build() {
+      if (used) {
+        throw new IllegalStateException("build() was already called, use a new builder for every client");
+      }
+      this.used = true;
       final SecureRandom random = secureRandom != null ? secureRandom : new SecureRandom();
       this.nonce = nonceSupplier != null
           ? checkValidNonce(nonceSupplier.get())
@@ -655,8 +673,7 @@ public final class ScramClient implements MessageFlow {
         throw new MechanismNegotiationException("Either a bare or -PLUS mechanism must be present");
       }
 
-      // Negotiate on local copies so build() never alters the configured channel binding,
-      // which keeps the builder reusable
+      // Negotiate on local copies so build() never alters the configured channel binding
       String type = cbindType;
       byte[] data = cbindData;
 
