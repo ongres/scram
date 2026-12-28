@@ -35,6 +35,7 @@ The public API is source and binary compatible for callers, but some behaviors h
   server signature could not be trusted.
 - Wipe the credentials when `build()` or `serverFirstMessage()` fails, and wipe the normalized copy of
   the password after computing the salted password.
+- Do not include characters of the password in the exceptions thrown when it can not be normalized.
 
 ### :rocket: New features
 

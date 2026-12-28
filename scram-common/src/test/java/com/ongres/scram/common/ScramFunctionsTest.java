@@ -8,6 +8,7 @@ package com.ongres.scram.common;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -120,7 +121,8 @@ class ScramFunctionsTest {
             ScramMechanism.SCRAM_SHA_1, StringPreparation.SASL_PREPARATION,
             "\u2168\u3000a\u0300\u0007".toCharArray(),
             Base64.getDecoder().decode("QSXCR+Q6sek8bf92"), 6400));
-    assertEquals("Prohibited ASCII control \"0x0007\"", e.getMessage());
+    assertEquals("value is not allowed by SASLprep", e.getMessage());
+    assertNull(e.getCause());
 
     assertBytesEqualsBase64("MFB9tXSMpUK2frvCND2TWRGdiVY=",
         ScramFunctions.saltedPassword(

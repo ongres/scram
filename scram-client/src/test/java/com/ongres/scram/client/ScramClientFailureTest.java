@@ -8,9 +8,12 @@ package com.ongres.scram.client;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.Arrays;
 import java.util.Base64;
 
@@ -23,6 +26,7 @@ import com.ongres.scram.common.exception.ScramInterruptedException;
 import com.ongres.scram.common.exception.ScramParseException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -118,6 +122,27 @@ class ScramClientFailureTest {
     String serverFirst = message.replace("%s", RfcExampleSha1.FULL_NONCE);
     assertThrows(ScramParseException.class, () -> client.serverFirstMessage(serverFirst));
     assertThrows(IllegalStateException.class, client::clientFinalMessage);
+  }
+
+  private static String stackTrace(Throwable ex) {
+    StringWriter writer = new StringWriter();
+    ex.printStackTrace(new PrintWriter(writer, true));
+    return writer.toString();
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = StringPreparation.class, names = { "NO_PREPARATION", "SASL_PREPARATION" })
+  void passwordCharactersAreNotLogged(StringPreparation stringPreparation) throws Exception {
+    // U+E000 is not US-ASCII and is prohibited by SASLprep
+    ScramClient client = rfcNonce(user().password("pencil\uE000".toCharArray()))
+        .stringPreparation(stringPreparation)
+        .build();
+    client.clientFirstMessage();
+    client.serverFirstMessage(RfcExampleSha1.SERVER_FIRST_MESSAGE);
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, client::clientFinalMessage);
+    String trace = stackTrace(ex);
+    assertFalse(trace.contains("\uE000") || trace.contains("E000"), trace);
   }
 
   @Test

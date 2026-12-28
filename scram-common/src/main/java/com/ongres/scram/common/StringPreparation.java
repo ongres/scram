@@ -31,7 +31,13 @@ public enum StringPreparation {
   SASL_PREPARATION {
     @Override
     char[] doNormalize(char[] value) {
-      return ScramStringFormatting.SASL_PREP.prepareStored(value);
+      try {
+        return ScramStringFormatting.SASL_PREP.prepareStored(value);
+      } catch (IllegalArgumentException ex) {
+        // The value is a password and the original message can include one of its characters, so
+        // don't add it as the cause
+        throw new IllegalArgumentException("value is not allowed by SASLprep"); //NOPMD
+      }
     }
   },
   /**

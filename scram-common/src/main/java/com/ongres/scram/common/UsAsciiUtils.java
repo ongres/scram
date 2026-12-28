@@ -32,8 +32,8 @@ final class UsAsciiUtils {
     try {
       for (char ch : value) {
         if (ch >= 127) {
-          throw new IllegalArgumentException(
-              "value contains character '" + ch + "' which is non US-ASCII");
+          // The value can be a password, don't include the character in the message
+          throw new IllegalArgumentException("value contains a non US-ASCII character");
         } else if (ch >= 32) {
           charBuffer.put(ch);
         }
