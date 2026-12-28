@@ -138,8 +138,11 @@ public final class ServerFinalMessage extends AbstractScramMessage {
 
     ScramAttributeValue attributeValue = ScramAttributeValue.parse(attributeValues[0]);
     if (ScramAttributes.SERVER_SIGNATURE.getChar() == attributeValue.getChar()) {
-      byte[] verifier = ScramStringFormatting.base64Decode(attributeValue.getValue());
-      return new ServerFinalMessage(verifier);
+      try {
+        return new ServerFinalMessage(ScramStringFormatting.base64Decode(attributeValue.getValue()));
+      } catch (IllegalArgumentException ex) {
+        throw new ScramParseException("Invalid server-final-message: verifier is not valid base64", ex);
+      }
     } else if (ScramAttributes.ERROR.getChar() == attributeValue.getChar()) {
       if (!isValidServerErrorValue(attributeValue.getValue())) {
         throw new ScramParseException(

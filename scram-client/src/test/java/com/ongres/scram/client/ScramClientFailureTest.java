@@ -105,6 +105,39 @@ class ScramClientFailureTest {
     assertThrows(IllegalStateException.class, client::clientFinalMessage);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "r=%s,s=!!!!,i=4096", "r=%s,s=A,i=4096", "r=%s,s==,i=4096", // invalid base64 salt
+      "r=%s,s=QSXCR+Q6sek8bf92,i=0", "r=%s,s=QSXCR+Q6sek8bf92,i=-1",
+      "r=%s,s=QSXCR+Q6sek8bf92,i=99999999999", "r=%s,s=QSXCR+Q6sek8bf92,i=x",
+      "r=%s,s=QSXCR+Q6sek8bf92", "r=%s", "r=", ",,", "x"
+  })
+  void malformedServerFirstMessage(String message) {
+    ScramClient client = passwordClient();
+    client.clientFirstMessage();
+    String serverFirst = message.replace("%s", RfcExampleSha1.FULL_NONCE);
+    assertThrows(ScramParseException.class, () -> client.serverFirstMessage(serverFirst));
+    assertThrows(IllegalStateException.class, client::clientFinalMessage);
+  }
+
+  @Test
+  void missingServerNonce() {
+    ScramClient client = passwordClient();
+    String clientNonce = client.clientFirstMessage().getClientNonce();
+    assertThrows(ScramParseException.class,
+        () -> client.serverFirstMessage("r=" + clientNonce + ",s=QSXCR+Q6sek8bf92,i=4096"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = { "v=!!!!", "v=A", "v==", "v=", "e=", "e=a=b", "x=AAAA", ",", "v" })
+  void malformedServerFinalMessage(String message) throws Exception {
+    ScramClient client = passwordClient();
+    client.clientFirstMessage();
+    client.serverFirstMessage(RfcExampleSha1.SERVER_FIRST_MESSAGE);
+    client.clientFinalMessage();
+    assertThrows(ScramParseException.class, () -> client.serverFinalMessage(message));
+  }
+
   @Test
   void interruptedClientFinalMessageIsTerminal() throws Exception {
     // POSTGRESQL_PREPARATION would accept the wiped password on a second attempt

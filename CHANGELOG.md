@@ -63,6 +63,10 @@ The public API is source and binary compatible for callers, but some behaviors h
 - Fix RFC 5802 compliance for unknown `server-error-value` tokens: unrecognized values in the
   server-final-message are now reported as `ScramServerErrorException` (treated as `other-error`,
   with the raw token preserved in `getServerError()`) instead of throwing `IllegalArgumentException`.
+- Report all malformed server messages with `ScramParseException`. Invalid base64 in the salt or in the
+  verifier, an iteration count lower than 1, and a missing server nonce were reported with
+  `IllegalArgumentException`. The salt is now checked in `serverFirstMessage()`, instead of failing later
+  in `clientFinalMessage()`.
 - Validate that the server nonce in the server-first-message contains only RFC 5802 printable
   characters; non-compliant nonces are now rejected with `ScramParseException` instead of being
   echoed back in the client-final-message.
