@@ -20,6 +20,13 @@ The public API is source and binary compatible for callers, but some behaviors h
   the `ScramClient`: later calls throw `IllegalStateException`. Passing a null or empty message still
   throws `IllegalArgumentException` and does not invalidate the client.
 
+If you are upgrading from 3.2.x, also note these changes, both made in 3.3:
+
+- `build()` throws `MechanismNegotiationException`, which is not an `IllegalArgumentException`, when no
+  usable mechanism was advertised. Review any code that catches `IllegalArgumentException` around it.
+- `clientFinalMessage()` throws `ScramInterruptedException`, an unchecked exception, if the thread is
+  interrupted while the password is being salted.
+
 ### :lock: Security
 
 - Limit the iteration count accepted from the server. A malicious server could ask for a very large
@@ -46,10 +53,11 @@ The public API is source and binary compatible for callers, but some behaviors h
   server's leaf TLS certificate automatically configures `tls-server-end-point` channel binding
   (RFC 5929) without manually computing the binding data. If binding data cannot be derived from
   the certificate (e.g. EdDSA), the client never silently drops channel binding: `build()` fails
-  with the underlying cause attached under `REQUIRE`, or under `ALLOW` when the server advertises a
-  `-PLUS` mechanism; otherwise the client sends the `y` gs2-cbind-flag, which a server that does
-  support channel binding rejects. The two `channelBinding` overloads follow last-call-wins
-  semantics, and passing `null` to either clears any configured binding.
+  under `REQUIRE`, or under `ALLOW` when the server advertises a `-PLUS` mechanism, with the
+  underlying cause attached if the server advertises one. Under `ALLOW` without a `-PLUS` mechanism,
+  the client sends the `y` gs2-cbind-flag, which a server that does support channel binding rejects.
+  The two `channelBinding` overloads follow last-call-wins semantics, and passing `null` to either
+  clears any configured binding.
 - Add `maxIterationCount(int)` to the client builder, to configure the maximum iteration count accepted
   from the server when authenticating with a password (1,000,000 by default).
 - Add `minIterationCount(int)` to the client builder, to reject servers asking for too few iterations
@@ -90,8 +98,8 @@ The public API is source and binary compatible for callers, but some behaviors h
 
 - Replace `ConcurrentHashMap` with an unmodifiable `HashMap` for the static lookup tables in
   `ServerErrorValue` and `TlsServerEndpoint`.
-- Updated Maven plugins, static analysis tools, test dependencies, GitHub Actions, and the Maven
-  wrapper (3.10.0).
+- Updated Maven plugins, static analysis tools, test dependencies, GitHub Actions, Maven (3.10.3),
+  and the Maven Wrapper (3.4.0).
 - Add a japicmp API compatibility check against the previous release to the `checks` profile.
 
 ## [3.4] - 2026-06-10
