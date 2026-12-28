@@ -36,6 +36,9 @@ The public API is source and binary compatible for callers, but some behaviors h
 - Wipe the credentials when `build()` or `serverFirstMessage()` fails, and wipe the normalized copy of
   the password after computing the salted password.
 - Do not include characters of the password in the exceptions thrown when it can not be normalized.
+- Do not include raw text sent by the server in exception messages, as it could be used to forge log
+  lines. The error in the message of `ScramServerErrorException` is now escaped and truncated;
+  `getServerError()` still returns it as sent by the server.
 
 ### :rocket: New features
 

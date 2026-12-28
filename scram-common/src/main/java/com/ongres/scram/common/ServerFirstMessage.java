@@ -178,7 +178,8 @@ public final class ServerFirstMessage extends AbstractScramMessage {
     try {
       iterationInt = Integer.parseInt(iteration.getValue());
     } catch (NumberFormatException ex) {
-      throw new ScramParseException("invalid iteration", ex);
+      // The original message includes the text sent by the server, so don't add it as the cause
+      throw new ScramParseException("iteration is not a valid integer"); //NOPMD
     }
     if (iterationInt < 1) {
       throw new ScramParseException("iteration must be positive, was: " + iterationInt);

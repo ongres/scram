@@ -16,6 +16,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 
 import com.ongres.scram.client.ScramClient.FinalBuildStage;
 import com.ongres.scram.client.ScramClient.PasswordBuildStage;
@@ -24,6 +25,7 @@ import com.ongres.scram.common.ScramMechanism;
 import com.ongres.scram.common.StringPreparation;
 import com.ongres.scram.common.exception.ScramInterruptedException;
 import com.ongres.scram.common.exception.ScramParseException;
+import com.ongres.scram.common.exception.ScramServerErrorException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -128,6 +130,34 @@ class ScramClientFailureTest {
     StringWriter writer = new StringWriter();
     ex.printStackTrace(new PrintWriter(writer, true));
     return writer.toString();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "FAKE\r\nFAKE", "\nFAKE=x", "r=%s,\nFAKE", "r=%s,s=\nFAKE,i=4096", "r=%s,s=AAAA,i=\nFAKE"
+  })
+  void malformedServerFirstMessageIsNotLogged(String message) {
+    ScramClient client = passwordClient();
+    client.clientFirstMessage();
+    ScramParseException ex = assertThrows(ScramParseException.class,
+        () -> client.serverFirstMessage(message.replace("%s", RfcExampleSha1.FULL_NONCE)));
+    assertFalse(stackTrace(ex).contains("FAKE"), ex.getMessage());
+  }
+
+  @Test
+  void serverErrorIsEscapedInMessage() throws Exception {
+    ScramClient client = passwordClient();
+    client.clientFirstMessage();
+    client.serverFirstMessage(RfcExampleSha1.SERVER_FIRST_MESSAGE);
+    client.clientFinalMessage();
+    String error = "a\r\n\u001b[2J\u0007\u2028" + String.join("", Collections.nCopies(500, "b"));
+    ScramServerErrorException ex = assertThrows(ScramServerErrorException.class,
+        () -> client.serverFinalMessage("e=" + error));
+    assertEquals(error, ex.getServerError());
+    assertTrue(ex.getMessage().matches("[ -~]+"), ex.getMessage());
+    assertTrue(ex.getMessage().contains("\\u001B[2J"), ex.getMessage());
+    assertTrue(ex.getMessage().contains("b...: "), ex.getMessage());
+    assertTrue(ex.getMessage().length() < 300, ex.getMessage());
   }
 
   @ParameterizedTest
