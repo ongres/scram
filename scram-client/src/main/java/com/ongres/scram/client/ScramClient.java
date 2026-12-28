@@ -40,6 +40,10 @@ import org.jetbrains.annotations.Nullable;
  * SCRAM server. This class performs an authentication execution for a given user, and has state
  * related to it. Thus, it cannot be shared across users or authentication executions.
  *
+ * <p>If processing a server message or creating the client-final-message fails, the authentication
+ * has failed and the instance can not be used anymore: every later call throws
+ * {@link IllegalStateException}. Build a new client to try again.
+ *
  * <p>Example of usage:
  *
  * <pre>{@code
@@ -169,6 +173,7 @@ public final class ScramClient implements MessageFlow {
       throw new IllegalStateException("Invalid state for processing server first message");
     }
     checkNotEmpty(serverFirstMessage, "serverFirstMessage");
+    this.currentState = Stage.FAILED; //NOPMD until this step succeeds
     this.serverFirstProcessor = new ServerFirstProcessor(scramMechanism, stringPreparation, serverFirstMessage, nonce,
         clientFirstMessage);
     this.currentState = Stage.SERVER_FIRST;
@@ -186,6 +191,7 @@ public final class ScramClient implements MessageFlow {
     if (currentState != Stage.SERVER_FIRST || serverFirstProcessor == null) {
       throw new IllegalStateException("Invalid state for processing client final message");
     }
+    this.currentState = Stage.FAILED; // until this step succeeds, the credentials are wiped below
     try {
       if (password != null) {
         this.clientFinalProcessor = serverFirstProcessor.clientFinalProcessor(password);
@@ -230,6 +236,10 @@ public final class ScramClient implements MessageFlow {
     if (currentState != Stage.CLIENT_FINAL || clientFinalProcessor == null) {
       throw new IllegalStateException("Invalid state for processing server final message");
     }
+    checkNotEmpty(serverFinalMessage, "serverFinalMessage");
+    // Until this step succeeds. The keys are wiped even on failure, so a second attempt would verify
+    // the signature against an all-zero key, which anyone can forge.
+    this.currentState = Stage.FAILED;
     ServerFinalMessage receiveServerFinalMessage = clientFinalProcessor.receiveServerFinalMessage(serverFinalMessage);
     this.currentState = Stage.SERVER_FINAL;
     return receiveServerFinalMessage;

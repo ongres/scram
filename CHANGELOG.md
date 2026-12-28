@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### :boom: Breaking changes
+
+The public API is source and binary compatible for callers, but some behaviors have changed:
+
+- A failure while processing a server message or creating the client-final-message is now terminal for
+  the `ScramClient`: later calls throw `IllegalStateException`. Passing a null or empty message still
+  throws `IllegalArgumentException` and does not invalidate the client.
+
+### :lock: Security
+
+- Do not allow retrying `serverFinalMessage()` after it fails. In 3.4 the keys were already wiped at
+  that point, so the server signature checked by a second call could not be trusted.
+
 ### :rocket: New features
 
 - Add `channelBinding(X509Certificate)` convenience overload to the client builder. Passing the

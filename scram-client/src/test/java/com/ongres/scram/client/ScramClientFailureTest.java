@@ -1,0 +1,108 @@
+/*
+ * Copyright (c) 2026 OnGres, Inc.
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+package com.ongres.scram.client;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.Arrays;
+import java.util.Base64;
+
+import com.ongres.scram.client.ScramClient.FinalBuildStage;
+import com.ongres.scram.client.ScramClient.PasswordBuildStage;
+import com.ongres.scram.common.ScramFunctions;
+import com.ongres.scram.common.ScramMechanism;
+import com.ongres.scram.common.StringPreparation;
+import com.ongres.scram.common.exception.ScramInterruptedException;
+import com.ongres.scram.common.exception.ScramParseException;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * Behavior of the client when a step fails.
+ */
+class ScramClientFailureTest {
+
+  private static final ScramMechanism MECHANISM = ScramMechanism.SCRAM_SHA_1;
+
+  private static PasswordBuildStage user() {
+    return ScramClient.builder()
+        .advertisedMechanisms(Arrays.asList("SCRAM-SHA-1"))
+        .username(RfcExampleSha1.USER);
+  }
+
+  private static FinalBuildStage rfcNonce(FinalBuildStage builder) {
+    return builder.nonceSupplier(() -> RfcExampleSha1.CLIENT_NONCE);
+  }
+
+  private static ScramClient passwordClient() {
+    return rfcNonce(user().password(RfcExampleSha1.PASSWORD.toCharArray())).build();
+  }
+
+  private static String serverFirst(int iterationCount) {
+    return "r=" + RfcExampleSha1.FULL_NONCE + ",s=" + RfcExampleSha1.SERVER_SALT
+        + ",i=" + iterationCount;
+  }
+
+  @ParameterizedTest(name = "failed server-final-message: ''{0}''")
+  @ValueSource(strings = { "v=AAAA", "e=invalid-proof", "invalid", "v=***" })
+  void failedServerFinalMessageIsTerminal(String failingMessage) throws Exception {
+    ScramClient client = passwordClient();
+    client.clientFirstMessage();
+    client.serverFirstMessage(RfcExampleSha1.SERVER_FIRST_MESSAGE);
+    client.clientFinalMessage();
+    assertThrows(Exception.class, () -> client.serverFinalMessage(failingMessage));
+
+    // The keys are wiped at this point, this signature can be made without knowing the password
+    String zeroKeySignature = "v=" + Base64.getEncoder().encodeToString(
+        ScramFunctions.serverSignature(MECHANISM, new byte[20], RfcExampleSha1.AUTH_MESSAGE));
+    assertThrows(IllegalStateException.class, () -> client.serverFinalMessage(zeroKeySignature));
+    assertThrows(IllegalStateException.class,
+        () -> client.serverFinalMessage(RfcExampleSha1.SERVER_FINAL_MESSAGE));
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  void missingMessageIsNotTerminal(String missing) throws Exception {
+    ScramClient client = passwordClient();
+    client.clientFirstMessage();
+    assertThrows(IllegalArgumentException.class, () -> client.serverFirstMessage(missing));
+    client.serverFirstMessage(RfcExampleSha1.SERVER_FIRST_MESSAGE);
+    client.clientFinalMessage();
+    assertThrows(IllegalArgumentException.class, () -> client.serverFinalMessage(missing));
+    assertDoesNotThrow(() -> client.serverFinalMessage(RfcExampleSha1.SERVER_FINAL_MESSAGE));
+  }
+
+  @Test
+  void failedServerFirstMessageIsTerminal() {
+    ScramClient client = passwordClient();
+    client.clientFirstMessage();
+    assertThrows(ScramParseException.class, () -> client.serverFirstMessage("r=other,s=AAAA,i=1"));
+    assertThrows(IllegalStateException.class,
+        () -> client.serverFirstMessage(RfcExampleSha1.SERVER_FIRST_MESSAGE));
+    assertThrows(IllegalStateException.class, client::clientFinalMessage);
+  }
+
+  @Test
+  void interruptedClientFinalMessageIsTerminal() throws Exception {
+    // POSTGRESQL_PREPARATION would accept the wiped password on a second attempt
+    ScramClient client = rfcNonce(user().password(RfcExampleSha1.PASSWORD.toCharArray()))
+        .stringPreparation(StringPreparation.POSTGRESQL_PREPARATION)
+        .build();
+    client.clientFirstMessage();
+    client.serverFirstMessage(serverFirst(1_000_000));
+    try {
+      Thread.currentThread().interrupt();
+      assertThrows(ScramInterruptedException.class, client::clientFinalMessage);
+    } finally {
+      Thread.interrupted(); // don't leak the flag into other tests
+    }
+    assertThrows(IllegalStateException.class, client::clientFinalMessage);
+  }
+
+}
