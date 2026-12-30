@@ -96,6 +96,9 @@ If you are upgrading from 3.2.x, also note these changes, both made in 3.3:
   needing to call `getServerError()` separately. `getMessage()` no longer returns `null`.
 - Add `(String, Throwable)` constructors to `MechanismNegotiationException` and
   `ChannelBindingException`.
+- Deprecate `StringPreparation.NO_PREPARATION`. Despite its name, it silently removes control characters
+  from the password, and it rejects non US-ASCII ones. Use `SASL_PREPARATION`, which gives the same
+  result for passwords with only printable US-ASCII characters.
 
 ### :ghost: Maintenance
 

@@ -11,13 +11,17 @@ package com.ongres.scram.common;
 public enum StringPreparation {
 
   /**
-   * Implementation of StringPreparation that performs no preparation. Non US-ASCII characters will
-   * produce an exception.
+   * Implementation of StringPreparation that only accepts US-ASCII characters. DEL (U+007F) and
+   * non US-ASCII characters will produce an exception.
    *
-   * <p>Even though the <a href="https://tools.ietf.org/html/rfc5802">[RFC5802]</a> is not very
-   * clear about it, this implementation will normalize non-printable US-ASCII characters similarly
-   * to what SASLprep does (i.e., removing them).
+   * <p>Despite its name, the value can be modified: control characters below U+0020 are silently
+   * removed, while {@code SASLprep} prohibits them.
+   *
+   * @deprecated Use {@link #SASL_PREPARATION}, as required by
+   *             <a href="https://tools.ietf.org/html/rfc5802">[RFC5802]</a>. The result is the same
+   *             for values with only printable US-ASCII characters.
    */
+  @Deprecated
   NO_PREPARATION {
     @Override
     char[] doNormalize(char[] value) {

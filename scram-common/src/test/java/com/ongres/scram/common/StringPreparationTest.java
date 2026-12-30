@@ -127,6 +127,7 @@ class StringPreparationTest {
   }
 
   @Test
+  @SuppressWarnings("deprecation")
   void doNormalizeNoPreparationEmptyAfterNormalization() {
     for (String s : ONLY_NON_PRINTABLE_STRINGS) {
       char[] charArray = s.toCharArray();
@@ -146,6 +147,7 @@ class StringPreparationTest {
   }
 
   @Test
+  @SuppressWarnings("deprecation")
   void doNormalizeNoPreparationNonEmptyAfterNormalization() {
     // No exception should be thrown
     for (String s : ONLY_NON_PRINTABLE_STRINGS) {
