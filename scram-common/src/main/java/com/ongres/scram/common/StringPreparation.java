@@ -53,6 +53,9 @@ public enum StringPreparation {
    * to be used, and doesn't require the system to know which encoding the password is
    * in.</blockquote>
    *
+   * <p>PostgreSQL also uses the raw password if there is nothing left after the preparation, e.g. a
+   * password with only a SOFT HYPHEN (U+00AD).
+   *
    * @see <a href="https://www.postgresql.org/docs/current/sasl-authentication.html">PostgreSQL
    *      SCRAM-SHA-256 Authentication</a>
    */
@@ -60,7 +63,9 @@ public enum StringPreparation {
     @Override
     char[] doNormalize(char[] value) {
       try {
-        return ScramStringFormatting.SASL_PREP.prepareStored(value);
+        char[] prepared = ScramStringFormatting.SASL_PREP.prepareStored(value);
+        // an empty result is valid for SASLprep, but PostgreSQL handles it as prohibited
+        return prepared.length == 0 ? value : prepared;
       } catch (IllegalArgumentException ex) {
         // the raw password will be used without SASLprep processing
         return value;

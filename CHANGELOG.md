@@ -85,6 +85,9 @@ If you are upgrading from 3.2.x, also note these changes, both made in 3.3:
 - Validate the nonce returned by a custom `nonceSupplier` in the client builder: `build()` now throws
   `IllegalArgumentException` if it is empty or contains characters not permitted by RFC 5802,
   instead of producing an invalid client-first-message.
+- `POSTGRESQL_PREPARATION` now uses the raw password if it's empty after SASLprep (e.g. a password with
+  only a soft hyphen, U+00AD), the same as PostgreSQL does, instead of throwing
+  `IllegalArgumentException`.
 
 ### :building_construction: Improvements
 

@@ -135,6 +135,16 @@ class StringPreparationTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"\u00AD", "\u200C\u200D", "\uFEFF"})
+  void emptyAfterSaslPrep(String password) {
+    char[] value = password.toCharArray();
+    // PostgreSQL uses the raw password
+    assertArrayEquals(value, StringPreparation.POSTGRESQL_PREPARATION.normalize(value));
+    assertThrows(IllegalArgumentException.class,
+        () -> StringPreparation.SASL_PREPARATION.normalize(value));
+  }
+
   @Test
   void doNormalizeNoPreparationNonEmptyAfterNormalization() {
     // No exception should be thrown
