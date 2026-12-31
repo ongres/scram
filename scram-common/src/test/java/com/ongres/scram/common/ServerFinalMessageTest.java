@@ -25,7 +25,7 @@ class ServerFinalMessageTest {
   void validConstructor() {
     byte[] serverKey = ScramFunctions.serverKey(
         ScramMechanism.SCRAM_SHA_1,
-        ScramFunctions.saltedPassword(ScramMechanism.SCRAM_SHA_1, StringPreparation.NO_PREPARATION,
+        ScramFunctions.saltedPassword(ScramMechanism.SCRAM_SHA_1, StringPreparation.SASL_PREPARATION,
             PASSWORD.toCharArray(),
             Base64.getDecoder().decode(SERVER_SALT),
             SERVER_ITERATIONS));

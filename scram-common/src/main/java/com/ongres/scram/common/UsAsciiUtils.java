@@ -8,6 +8,7 @@ package com.ongres.scram.common;
 import static com.ongres.scram.common.util.Preconditions.checkNotNull;
 
 import java.nio.CharBuffer;
+import java.util.Arrays;
 
 /**
  * Utility to remove non-printable characters from the US-ASCII String.
@@ -28,19 +29,24 @@ final class UsAsciiUtils {
   static char[] toPrintable(final char[] value) {
     checkNotNull(value, "value");
     CharBuffer charBuffer = CharBuffer.allocate(value.length);
-    for (char ch : value) {
-      if (ch >= 127) {
-        throw new IllegalArgumentException(
-            "value contains character '" + ch + "' which is non US-ASCII");
-      } else if (ch >= 32) {
-        charBuffer.put(ch);
+    try {
+      for (char ch : value) {
+        if (ch >= 127) {
+          // The value can be a password, don't include the character in the message
+          throw new IllegalArgumentException("value contains a non US-ASCII character");
+        } else if (ch >= 32) {
+          charBuffer.put(ch);
+        }
       }
+      // Flip the buffer to prepare for reading
+      charBuffer.flip();
+      char[] charArray = new char[charBuffer.remaining()];
+      charBuffer.get(charArray);
+      return charArray;
+    } finally {
+      // The value can be a password, wipe the intermediate buffer
+      Arrays.fill(charBuffer.array(), (char) 0);
     }
-    // Flip the buffer to prepare for reading
-    charBuffer.flip();
-    char[] charArray = new char[charBuffer.remaining()];
-    charBuffer.get(charArray);
-    return charArray;
   }
 
   /**

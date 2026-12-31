@@ -8,6 +8,7 @@ package com.ongres.scram.common;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,6 +18,8 @@ import java.util.Base64;
 import java.util.Locale;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class ScramFunctionsTest {
   private void assertBytesEqualsBase64(String expected, byte[] actual) {
@@ -80,6 +83,21 @@ class ScramFunctionsTest {
     assertBytesEqualsBase64("HZbuOlKbWl+eR8AfIposuKbhX30=", generateSaltedPassword());
   }
 
+  @ParameterizedTest
+  @EnumSource(StringPreparation.class)
+  void saltedPasswordDoesNotModifyCallerArray(StringPreparation stringPreparation) {
+    byte[] salt = Base64.getDecoder().decode("QSXCR+Q6sek8bf92");
+    // POSTGRESQL_PREPARATION returns the same array when it contains prohibited characters
+    String value = stringPreparation == StringPreparation.POSTGRESQL_PREPARATION
+        ? "pencil\u0007" : "pencil";
+    char[] password = value.toCharArray();
+    byte[] first = ScramFunctions.saltedPassword(
+        ScramMechanism.SCRAM_SHA_1, stringPreparation, password, salt, 1);
+    assertArrayEquals(value.toCharArray(), password);
+    assertArrayEquals(first, ScramFunctions.saltedPassword(
+        ScramMechanism.SCRAM_SHA_1, stringPreparation, password, salt, 1));
+  }
+
   @Test
   void saltedPasswordWithSaslPrep() {
     assertBytesEqualsBase64("YniLes+b8WFMvBhtSACZyyvxeCc=", ScramFunctions.saltedPassword(
@@ -103,7 +121,8 @@ class ScramFunctionsTest {
             ScramMechanism.SCRAM_SHA_1, StringPreparation.SASL_PREPARATION,
             "\u2168\u3000a\u0300\u0007".toCharArray(),
             Base64.getDecoder().decode("QSXCR+Q6sek8bf92"), 6400));
-    assertEquals("Prohibited ASCII control \"0x0007\"", e.getMessage());
+    assertEquals("value is not allowed by SASLprep", e.getMessage());
+    assertNull(e.getCause());
 
     assertBytesEqualsBase64("MFB9tXSMpUK2frvCND2TWRGdiVY=",
         ScramFunctions.saltedPassword(

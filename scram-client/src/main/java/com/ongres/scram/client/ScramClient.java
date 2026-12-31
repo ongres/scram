@@ -40,6 +40,10 @@ import org.jetbrains.annotations.Nullable;
  * SCRAM server. This class performs an authentication execution for a given user, and has state
  * related to it. Thus, it cannot be shared across users or authentication executions.
  *
+ * <p>If processing a server message or creating the client-final-message fails, the authentication
+ * has failed and the instance can not be used anymore: every later call throws
+ * {@link IllegalStateException}. Build a new client to try again.
+ *
  * <p>Example of usage:
  *
  * <pre>{@code
@@ -88,6 +92,18 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class ScramClient implements MessageFlow {
 
+  /**
+   * Default limit for the iteration count sent by the server: well above the counts used in
+   * practice, but still bounding the time a server can make the client spend.
+   */
+  private static final int DEFAULT_MAX_ITERATION_COUNT = 1_000_000;
+
+  /**
+   * Default minimum for the iteration count sent by the server: the lowest count that servers should
+   * use according to RFC 5802 and RFC 7677, and the default of PostgreSQL.
+   */
+  private static final int DEFAULT_MIN_ITERATION_COUNT = 4096;
+
   private final ScramMechanism scramMechanism;
   private final Gs2CbindFlag channelBinding;
   private final StringPreparation stringPreparation;
@@ -100,6 +116,8 @@ public final class ScramClient implements MessageFlow {
   private final byte[] cbindData;
   private final String authzid;
   private final String nonce;
+  private final int minIterationCount;
+  private final int maxIterationCount;
 
   private Stage currentState = Stage.NONE;
   private ClientFirstMessage clientFirstMessage;
@@ -119,14 +137,18 @@ public final class ScramClient implements MessageFlow {
     this.scramMechanism = builder.selectedScramMechanism;
     this.stringPreparation = builder.stringPreparation;
     this.username = builder.username;
-    this.password = builder.password != null ? builder.password.clone() : null;
-    this.saltedPassword = builder.saltedPassword != null ? builder.saltedPassword.clone() : null;
-    this.clientKey = builder.clientKey != null ? builder.clientKey.clone() : null;
-    this.serverKey = builder.serverKey != null ? builder.serverKey.clone() : null;
+    // The builder is single-use and already holds private copies: take them over instead of cloning,
+    // so there is only one copy to wipe
+    this.password = builder.password;
+    this.saltedPassword = builder.saltedPassword;
+    this.clientKey = builder.clientKey;
+    this.serverKey = builder.serverKey;
     this.nonce = builder.nonce;
     this.cbindType = builder.negotiatedCbindType;
     this.cbindData = builder.negotiatedCbindData;
     this.authzid = builder.authzid;
+    this.minIterationCount = builder.minIterationCount;
+    this.maxIterationCount = builder.maxIterationCount;
   }
 
   /**
@@ -159,7 +181,9 @@ public final class ScramClient implements MessageFlow {
    *
    * @apiNote should be called after {@link #clientFirstMessage()} and can be called only once
    * @param serverFirstMessage The {@code server-first-message}
-   * @throws ScramParseException If the message is not a valid server-first-message
+   * @throws ScramParseException If the message is not a valid server-first-message, or if its
+   *           iteration count is below the {@link FinalBuildStage#minIterationCount(int) minimum} or
+   *           exceeds the {@link FinalBuildStage#maxIterationCount(int) maximum}
    * @throws IllegalArgumentException If the message is null or empty
    */
   @Override
@@ -169,10 +193,34 @@ public final class ScramClient implements MessageFlow {
       throw new IllegalStateException("Invalid state for processing server first message");
     }
     checkNotEmpty(serverFirstMessage, "serverFirstMessage");
-    this.serverFirstProcessor = new ServerFirstProcessor(scramMechanism, stringPreparation, serverFirstMessage, nonce,
-        clientFirstMessage);
-    this.currentState = Stage.SERVER_FIRST;
-    return serverFirstProcessor.getServerFirstMessage();
+    this.currentState = Stage.FAILED; // until this step succeeds
+    try {
+      this.serverFirstProcessor = new ServerFirstProcessor(scramMechanism, stringPreparation, serverFirstMessage,
+          nonce, clientFirstMessage);
+      ServerFirstMessage message = serverFirstProcessor.getServerFirstMessage();
+      // Only a password has to be salted, pre-computed keys do not depend on the iteration count
+      if (password != null) {
+        checkIterationCount(message.getIterationCount());
+      }
+      this.currentState = Stage.SERVER_FIRST;
+      return message;
+    } finally {
+      if (currentState == Stage.FAILED) {
+        // This client can not be used anymore, so neither can its credentials
+        wipe(password, saltedPassword, clientKey, serverKey);
+      }
+    }
+  }
+
+  private void checkIterationCount(int iterationCount) throws ScramParseException {
+    if (iterationCount < minIterationCount) {
+      throw new ScramParseException("iteration count " + iterationCount
+          + " is below the minimum allowed of " + minIterationCount);
+    }
+    if (iterationCount > maxIterationCount) {
+      throw new ScramParseException("iteration count " + iterationCount
+          + " exceeds the maximum allowed of " + maxIterationCount);
+    }
   }
 
   /**
@@ -186,6 +234,7 @@ public final class ScramClient implements MessageFlow {
     if (currentState != Stage.SERVER_FIRST || serverFirstProcessor == null) {
       throw new IllegalStateException("Invalid state for processing client final message");
     }
+    this.currentState = Stage.FAILED; // until this step succeeds, the credentials are wiped below
     try {
       if (password != null) {
         this.clientFinalProcessor = serverFirstProcessor.clientFinalProcessor(password);
@@ -196,18 +245,7 @@ public final class ScramClient implements MessageFlow {
       }
     } finally {
       // Wipe the sensitive data, even if an exception was thrown above
-      if (password != null) {
-        Arrays.fill(password, (char) 0);
-      }
-      if (saltedPassword != null) {
-        Arrays.fill(saltedPassword, (byte) 0);
-      }
-      if (clientKey != null) {
-        Arrays.fill(clientKey, (byte) 0);
-      }
-      if (serverKey != null) {
-        Arrays.fill(serverKey, (byte) 0);
-      }
+      wipe(password, saltedPassword, clientKey, serverKey);
     }
     ClientFinalMessage clientFinalMessage = clientFinalProcessor.clientFinalMessage(cbindData);
     this.currentState = Stage.CLIENT_FINAL;
@@ -230,13 +268,29 @@ public final class ScramClient implements MessageFlow {
     if (currentState != Stage.CLIENT_FINAL || clientFinalProcessor == null) {
       throw new IllegalStateException("Invalid state for processing server final message");
     }
+    checkNotEmpty(serverFinalMessage, "serverFinalMessage");
+    // Until this step succeeds. The keys are wiped even on failure, so a second attempt would verify
+    // the signature against an all-zero key, which anyone can forge.
+    this.currentState = Stage.FAILED;
     ServerFinalMessage receiveServerFinalMessage = clientFinalProcessor.receiveServerFinalMessage(serverFinalMessage);
     this.currentState = Stage.SERVER_FINAL;
     return receiveServerFinalMessage;
   }
 
+  static void wipe(char @Nullable [] password, byte @Nullable []... keys) {
+    if (password != null) {
+      Arrays.fill(password, (char) 0);
+    }
+    for (byte[] key : keys) {
+      if (key != null) {
+        Arrays.fill(key, (byte) 0);
+      }
+    }
+  }
+
   /**
-   * Creates a builder for {@link ScramClient ScramClient} instances.
+   * Creates a builder for a {@link ScramClient ScramClient} instance. A builder creates a single
+   * client, use a new one for every authentication.
    *
    * @return Builder instance to contruct a {@link ScramClient ScramClient}
    */
@@ -289,6 +343,8 @@ public final class ScramClient implements MessageFlow {
     /**
      * Sets the password.
      *
+     * <p>The array is copied, so the caller can clear it as soon as this method returns.
+     *
      * @param password the required password
      * @return {@code this} builder for use in a chained invocation
      */
@@ -297,6 +353,8 @@ public final class ScramClient implements MessageFlow {
     /**
      * Sets the SaltedPassword.
      *
+     * <p>The array is copied, so the caller can clear it as soon as this method returns.
+     *
      * @param saltedPassword the required SaltedPassword
      * @return {@code this} builder for use in a chained invocation
      */
@@ -304,6 +362,8 @@ public final class ScramClient implements MessageFlow {
 
     /**
      * Sets the ClientKey/ServerKey.
+     *
+     * <p>The arrays are copied, so the caller can clear them as soon as this method returns.
      *
      * @param clientKey the required ClientKey
      * @param serverKey the required ServerKey
@@ -425,6 +485,46 @@ public final class ScramClient implements MessageFlow {
     FinalBuildStage authzid(@NotNull String authzid);
 
     /**
+     * Sets the minimum iteration count accepted from the server.
+     *
+     * <p>The server chooses the iteration count, and the lower it is, the cheaper it is to guess the
+     * password offline from the client proof. A malicious server, or an attacker impersonating it,
+     * can ask for a very low count to exploit this. If the server asks for less than the minimum,
+     * {@link ScramClient#serverFirstMessage(String)} throws {@link ScramParseException} and no proof
+     * is sent.
+     *
+     * <p>The default value is 4096, the minimum that RFC 7677 recommends for servers. The limit only
+     * applies when authenticating with a password, since a SaltedPassword or ClientKey/ServerKey is
+     * already computed.
+     *
+     * @apiNote Use a lower value only to connect to a server that is configured with fewer iterations,
+     *          preferably over a connection where the identity of the server is verified.
+     *
+     * @param minIterationCount The minimum iteration count. Must be positive and greater than 0, and
+     *        not greater than the {@link #maxIterationCount(int) maximum}
+     * @return {@code this} builder for use in a chained invocation
+     * @throws IllegalArgumentException If minIterationCount is less than 1
+     */
+    FinalBuildStage minIterationCount(int minIterationCount);
+
+    /**
+     * Sets the maximum iteration count accepted from the server.
+     *
+     * <p>The server chooses the iteration count, and the time needed to salt the password grows
+     * linearly with it, so a limit prevents a malicious server from keeping the client busy. If the
+     * server asks for more, {@link ScramClient#serverFirstMessage(String)} throws
+     * {@link ScramParseException} before doing any expensive computation.
+     *
+     * <p>The default value is 1,000,000. The limit only applies when authenticating with a password,
+     * since a SaltedPassword or ClientKey/ServerKey is already computed.
+     *
+     * @param maxIterationCount The maximum iteration count. Must be positive and greater than 0
+     * @return {@code this} builder for use in a chained invocation
+     * @throws IllegalArgumentException If maxIterationCount is less than 1
+     */
+    FinalBuildStage maxIterationCount(int maxIterationCount);
+
+    /**
      * Sets a non-default length for the nonce generation.
      *
      * <p>The default value is 24. This call overwrites the length used for the client nonce.
@@ -469,10 +569,16 @@ public final class ScramClient implements MessageFlow {
      * Returns the fully constructed {@link ScramClient} ready to start the message flow
      * with the server.
      *
+     * <p>This method can be called only once, even if it fails: the credentials are handed over to the
+     * client, or wiped on failure, so the builder does not keep them in memory. Use a new builder for
+     * every authentication.
+     *
      * @return a ScramClient instance configured with the specified parameters
+     * @throws IllegalStateException if this method was already called on this builder
      * @throws IllegalArgumentException if a parameter is null or empty, or if the nonce returned by
      *         the {@link #nonceSupplier(Supplier) nonceSupplier} is empty or contains characters not
-     *         permitted by RFC 5802
+     *         permitted by RFC 5802, or if authenticating with a password and the minimum iteration
+     *         count is greater than the maximum
      * @throws MechanismNegotiationException if the local mechanism configuration is incompatible
      *         with the client state engine or missing core fallback options
      * @throws ChannelBindingException if channel binding is required but cannot be established, or
@@ -484,11 +590,11 @@ public final class ScramClient implements MessageFlow {
   }
 
   /**
-   * Builds instances of type {@link ScramClient}. Initialize attributes and then invoke
-   * the {@link #build()} method to create an instance.
+   * Builds an instance of type {@link ScramClient}. Initialize attributes and then invoke
+   * the {@link #build()} method, only once, to create the instance.
    *
-   * @apiNote {@code Builder} is not thread-safe and generally should not be stored in a field or
-   *          collection, but instead used immediately to create instances.
+   * @apiNote {@code Builder} is not thread-safe and should not be stored in a field or collection,
+   *          but instead used immediately to create the instance.
    */
   static final class Builder
       implements MechanismsBuildStage, UsernameBuildStage, PasswordBuildStage, FinalBuildStage {
@@ -500,6 +606,8 @@ public final class ScramClient implements MessageFlow {
     StringPreparation stringPreparation = StringPreparation.SASL_PREPARATION;
     X509Certificate serverCertificate;
     int nonceLength = 24;
+    int minIterationCount = DEFAULT_MIN_ITERATION_COUNT;
+    int maxIterationCount = DEFAULT_MAX_ITERATION_COUNT;
     String nonce;
     SecureRandom secureRandom;
     String username;
@@ -513,6 +621,7 @@ public final class ScramClient implements MessageFlow {
     byte[] negotiatedCbindData;
     String authzid;
     Supplier<String> nonceSupplier;
+    private boolean used;
 
     private Builder() {
       // called from ScramClient.builder()
@@ -562,21 +671,21 @@ public final class ScramClient implements MessageFlow {
 
     @Override
     public FinalBuildStage password(char @NotNull [] password) {
-      this.password = checkNotEmpty(password, "password");
+      this.password = checkNotEmpty(password, "password").clone();
       return this;
     }
 
     @Override
     public FinalBuildStage saltedPassword(byte @NotNull [] saltedPassword) {
-      this.saltedPassword = checkNotNull(saltedPassword, "saltedPassword");
+      this.saltedPassword = checkNotNull(saltedPassword, "saltedPassword").clone();
       return this;
     }
 
     @Override
     public FinalBuildStage clientAndServerKey(byte @NotNull [] clientKey,
         byte @NotNull [] serverKey) {
-      this.clientKey = checkNotNull(clientKey, "clientKey");
-      this.serverKey = checkNotNull(serverKey, "serverKey");
+      this.clientKey = checkNotNull(clientKey, "clientKey").clone();
+      this.serverKey = checkNotNull(serverKey, "serverKey").clone();
       return this;
     }
 
@@ -586,6 +695,18 @@ public final class ScramClient implements MessageFlow {
       checkNotNull(scramMechanisms, "scramMechanisms");
       checkArgument(!scramMechanisms.isEmpty(), "scramMechanisms");
       this.scramMechanisms = new ArrayList<>(scramMechanisms);
+      return this;
+    }
+
+    @Override
+    public FinalBuildStage minIterationCount(int minIterationCount) {
+      this.minIterationCount = gt0(minIterationCount, "minIterationCount");
+      return this;
+    }
+
+    @Override
+    public FinalBuildStage maxIterationCount(int maxIterationCount) {
+      this.maxIterationCount = gt0(maxIterationCount, "maxIterationCount");
       return this;
     }
 
@@ -616,12 +737,28 @@ public final class ScramClient implements MessageFlow {
 
     @Override
     public ScramClient build() {
-      final SecureRandom random = secureRandom != null ? secureRandom : new SecureRandom();
-      this.nonce = nonceSupplier != null
-          ? checkValidNonce(nonceSupplier.get())
-          : ScramFunctions.nonce(nonceLength, random);
-      this.selectedScramMechanism = mechanismNegotiation();
-      return new ScramClient(this);
+      if (used) {
+        throw new IllegalStateException("build() was already called, use a new builder for every client");
+      }
+      this.used = true;
+      boolean success = false;
+      try {
+        // The limits are not used with pre-computed keys
+        checkArgument(password == null || minIterationCount <= maxIterationCount, "minIterationCount",
+            "it must not be greater than maxIterationCount");
+        final SecureRandom random = secureRandom != null ? secureRandom : new SecureRandom();
+        this.nonce = nonceSupplier != null
+            ? checkValidNonce(nonceSupplier.get())
+            : ScramFunctions.nonce(nonceLength, random);
+        this.selectedScramMechanism = mechanismNegotiation();
+        final ScramClient client = new ScramClient(this);
+        success = true;
+        return client;
+      } finally {
+        if (!success) {
+          wipe(password, saltedPassword, clientKey, serverKey);
+        }
+      }
     }
 
     // RFC 5802 Section 7: printable = %x21-2B / %x2D-7E (printable ASCII excluding comma)
@@ -645,8 +782,7 @@ public final class ScramClient implements MessageFlow {
         throw new MechanismNegotiationException("Either a bare or -PLUS mechanism must be present");
       }
 
-      // Negotiate on local copies so build() never alters the configured channel binding,
-      // which keeps the builder reusable
+      // Negotiate on local copies so build() never alters the configured channel binding
       String type = cbindType;
       byte[] data = cbindData;
 

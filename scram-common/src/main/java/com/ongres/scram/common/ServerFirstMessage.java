@@ -5,7 +5,6 @@
 
 package com.ongres.scram.common;
 
-import static com.ongres.scram.common.util.Preconditions.castNonNull;
 import static com.ongres.scram.common.util.Preconditions.checkNotEmpty;
 import static com.ongres.scram.common.util.Preconditions.checkNotNull;
 import static com.ongres.scram.common.util.Preconditions.gt0;
@@ -132,8 +131,7 @@ public final class ServerFirstMessage extends AbstractScramMessage {
    * @param clientNonce The clientNonce that is present in the client-first-message
    * @return The parsed instance
    * @throws ScramParseException If the argument is not a valid server-first-message
-   * @throws IllegalArgumentException If either argument is empty or serverFirstMessage is not a
-   *           valid message
+   * @throws IllegalArgumentException If either argument is null or empty
    */
   public static @NotNull ServerFirstMessage parseFrom(@NotNull String serverFirstMessage,
       @NotNull String clientNonce) throws ScramParseException {
@@ -145,7 +143,7 @@ public final class ServerFirstMessage extends AbstractScramMessage {
       throw new ScramParseException("Invalid server-first-message");
     }
 
-    ScramAttributeValue nonce = ScramAttributeValue.parse(castNonNull(attributeValues[0]));
+    ScramAttributeValue nonce = ScramAttributeValue.parse(attributeValues[0]);
     if (ScramAttributes.NONCE.getChar() != nonce.getChar()) {
       throw new ScramParseException(
           "nonce must be the 1st element of the server-first-message");
@@ -156,13 +154,21 @@ public final class ServerFirstMessage extends AbstractScramMessage {
     if (!nonce.getValue().startsWith(clientNonce)) {
       throw new ScramParseException("parsed nonce does not start with client nonce");
     }
+    if (nonce.getValue().length() == clientNonce.length()) {
+      throw new ScramParseException("the server did not add its own nonce to the client nonce");
+    }
 
-    ScramAttributeValue salt = ScramAttributeValue.parse(castNonNull(attributeValues[1]));
+    ScramAttributeValue salt = ScramAttributeValue.parse(attributeValues[1]);
     if (ScramAttributes.SALT.getChar() != salt.getChar()) {
       throw new ScramParseException("salt must be the 2nd element of the server-first-message");
     }
+    try {
+      ScramStringFormatting.base64Decode(salt.getValue());
+    } catch (IllegalArgumentException ex) {
+      throw new ScramParseException("salt is not valid base64", ex);
+    }
 
-    ScramAttributeValue iteration = ScramAttributeValue.parse(castNonNull(attributeValues[2]));
+    ScramAttributeValue iteration = ScramAttributeValue.parse(attributeValues[2]);
     if (ScramAttributes.ITERATION.getChar() != iteration.getChar()) {
       throw new ScramParseException(
           "iteration must be the 3rd element of the server-first-message");
@@ -172,7 +178,11 @@ public final class ServerFirstMessage extends AbstractScramMessage {
     try {
       iterationInt = Integer.parseInt(iteration.getValue());
     } catch (NumberFormatException ex) {
-      throw new ScramParseException("invalid iteration", ex);
+      // The original message includes the text sent by the server, so don't add it as the cause
+      throw new ScramParseException("iteration is not a valid integer"); //NOPMD
+    }
+    if (iterationInt < 1) {
+      throw new ScramParseException("iteration must be positive, was: " + iterationInt);
     }
 
     return new ServerFirstMessage(clientNonce, nonce.getValue().substring(clientNonce.length()),

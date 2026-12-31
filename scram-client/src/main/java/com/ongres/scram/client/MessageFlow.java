@@ -30,6 +30,7 @@ interface MessageFlow {
     CLIENT_FIRST,
     SERVER_FIRST,
     CLIENT_FINAL,
-    SERVER_FINAL;
+    SERVER_FINAL,
+    FAILED; // Terminal: a step failed, so the exchange must be abandoned.
   }
 }

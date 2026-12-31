@@ -172,7 +172,7 @@ class ScramClientTest {
         () -> scramSession.serverFirstMessage(
             "r=1q^MGrWUi{etW+H7(#k431kBdAr3CWX7B6houDP4f7Z2XEpZ,"
                 + "s=Fgh8JU2AlRjBHUsIU/GgtQ==,"
-                + "i=10"));
+                + "i=4096"));
     scramSession.clientFinalMessage();
 
     // The server returns an ivalid signature
@@ -195,7 +195,7 @@ class ScramClientTest {
         () -> scramSession.serverFirstMessage(
             "r=1q^MGrWUi{etW+H7(#k431kBdAr3CWX7B6houDP4f7Z2XEpZ,"
                 + "s=Fgh8JU2AlRjBHUsIU/GgtQ==,"
-                + "i=10"));
+                + "i=4096"));
     scramSession.clientFinalMessage();
 
     // Simulate that the server returns an error
@@ -217,7 +217,7 @@ class ScramClientTest {
         () -> scramSession.serverFirstMessage(
             "r=1q^MGrWUi{etW+H7(#k431kBdAr3CWX7B6houDP4f7Z2XEpZ,"
                 + "s=Fgh8JU2AlRjBHUsIU/GgtQ==,"
-                + "i=10"));
+                + "i=4096"));
     scramSession.clientFinalMessage();
 
     // RFC 5802: unrecognized errors should be treated as "other-error"

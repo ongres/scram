@@ -60,7 +60,7 @@ class ScramBuilderTest {
         .advertisedMechanisms(Arrays.asList("SCRAM-SHA-1", "SCRAM-SHA-1-PLUS"))
         .username("*")
         .password("*".toCharArray())
-        .stringPreparation(StringPreparation.NO_PREPARATION)
+        .stringPreparation(StringPreparation.SASL_PREPARATION)
         .nonceLength(36)
         .build();
     assertNotNull(client3);
@@ -69,7 +69,7 @@ class ScramBuilderTest {
         .advertisedMechanisms(Arrays.asList("SCRAM-SHA-1", "SCRAM-SHA-256-PLUS"))
         .username("*")
         .password("*".toCharArray())
-        .stringPreparation(StringPreparation.NO_PREPARATION)
+        .stringPreparation(StringPreparation.SASL_PREPARATION)
         .nonceLength(64)
         .build();
     assertNotNull(client4);
@@ -78,7 +78,7 @@ class ScramBuilderTest {
         .advertisedMechanisms(Arrays.asList("SCRAM-SHA-1", "SCRAM-SHA-256-PLUS"))
         .username("*")
         .password("*".toCharArray())
-        .stringPreparation(StringPreparation.NO_PREPARATION)
+        .stringPreparation(StringPreparation.SASL_PREPARATION)
         // .secureRandomAlgorithmProvider("PKCS11", null)
         .nonceLength(64)
         .build();
@@ -96,7 +96,7 @@ class ScramBuilderTest {
         .username("*")
         .password("*".toCharArray())
         .channelBinding("tls-server-end-point", new byte[10])
-        .stringPreparation(StringPreparation.NO_PREPARATION)
+        .stringPreparation(StringPreparation.SASL_PREPARATION)
         .build();
     assertNotNull(client7);
     assertNotNull(client7.clientFirstMessage());
@@ -134,7 +134,7 @@ class ScramBuilderTest {
             .advertisedMechanisms(Arrays.asList("SCRAM-SHA-1-PLUS"))
             .username("*")
             .password("*".toCharArray())
-            .stringPreparation(StringPreparation.NO_PREPARATION)
+            .stringPreparation(StringPreparation.SASL_PREPARATION)
             .build());
 
     assertEquals("A non-PLUS mechanism was not advertised by the server", assertThrows.getMessage());

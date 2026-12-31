@@ -127,6 +127,7 @@ class StringPreparationTest {
   }
 
   @Test
+  @SuppressWarnings("deprecation")
   void doNormalizeNoPreparationEmptyAfterNormalization() {
     for (String s : ONLY_NON_PRINTABLE_STRINGS) {
       char[] charArray = s.toCharArray();
@@ -135,7 +136,37 @@ class StringPreparationTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"\u00AD", "\u200C\u200D", "\uFEFF"})
+  void emptyAfterSaslPrep(String password) {
+    char[] value = password.toCharArray();
+    // PostgreSQL uses the raw password
+    assertArrayEquals(value, StringPreparation.POSTGRESQL_PREPARATION.normalize(value));
+    assertThrows(IllegalArgumentException.class,
+        () -> StringPreparation.SASL_PREPARATION.normalize(value));
+  }
+
   @Test
+  void zeroWidthSpaceIsMappedToSpace() {
+    char[] value = "a\u200Bb".toCharArray();
+    char[] expected = "a b".toCharArray();
+    assertArrayEquals(expected, StringPreparation.SASL_PREPARATION.normalize(value));
+    assertArrayEquals(expected, StringPreparation.POSTGRESQL_PREPARATION.normalize(value));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"a\u03F9b", "a\u1D2Cb"})
+  void unassignedInUnicode32(String password) {
+    // Newer versions of Unicode normalize these characters to other ones that are allowed
+    char[] value = password.toCharArray();
+    // PostgreSQL uses the raw password
+    assertArrayEquals(value, StringPreparation.POSTGRESQL_PREPARATION.normalize(value));
+    assertThrows(IllegalArgumentException.class,
+        () -> StringPreparation.SASL_PREPARATION.normalize(value));
+  }
+
+  @Test
+  @SuppressWarnings("deprecation")
   void doNormalizeNoPreparationNonEmptyAfterNormalization() {
     // No exception should be thrown
     for (String s : ONLY_NON_PRINTABLE_STRINGS) {

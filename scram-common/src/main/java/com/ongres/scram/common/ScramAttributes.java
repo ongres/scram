@@ -7,6 +7,8 @@ package com.ongres.scram.common;
 
 import static com.ongres.scram.common.util.Preconditions.checkNotNull;
 
+import java.util.Locale;
+
 import com.ongres.scram.common.exception.ScramParseException;
 
 /**
@@ -135,7 +137,8 @@ enum ScramAttributes implements CharSupplier {
       case 'e':
         return ERROR;
       default:
-        throw new ScramParseException("Attribute with char '" + c + "' does not exist");
+        throw new ScramParseException(
+            String.format(Locale.ROOT, "Attribute with char 0x%02X does not exist", (int) c));
     }
   }
 }

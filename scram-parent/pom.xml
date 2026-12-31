@@ -67,7 +67,7 @@
     <!-- Dependency versions -->
     <jetbrains-annotations.version>26.1.0</jetbrains-annotations.version>
     <junit5.version>6.1.3</junit5.version>
-    <saslprep.version>2.4</saslprep.version>
+    <saslprep.version>2.5</saslprep.version>
     <!-- Plugins versions -->
     <compiler-plugin.version>3.16.0</compiler-plugin.version>
     <jar-plugin.version>3.5.1</jar-plugin.version>
@@ -569,6 +569,8 @@
                 <excludes>
                   <!-- Reviewed: builder stage interfaces are not intended for client implementation -->
                   <exclude>com.ongres.scram.client.ScramClient$FinalBuildStage#channelBinding(java.security.cert.X509Certificate)</exclude>
+                  <exclude>com.ongres.scram.client.ScramClient$FinalBuildStage#maxIterationCount(int)</exclude>
+                  <exclude>com.ongres.scram.client.ScramClient$FinalBuildStage#minIterationCount(int)</exclude>
                 </excludes>
               </parameter>
             </configuration>

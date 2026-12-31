@@ -34,7 +34,8 @@ class ScramAttributeValue extends AbstractCharAttributeValue<ScramAttributes> {
    */
   public static @NotNull ScramAttributeValue parse(@NotNull String value) throws ScramParseException {
     if (value == null || value.length() < 3 || value.charAt(1) != '=') {
-      throw new ScramParseException("Invalid ScramAttributeValue '" + value + "'");
+      // The value comes from the other peer, don't include it in the message
+      throw new ScramParseException("Invalid attribute, it must be a character followed by '=' and a value");
     }
     return new ScramAttributeValue(ScramAttributes.byChar(value.charAt(0)), value.substring(2));
   }
