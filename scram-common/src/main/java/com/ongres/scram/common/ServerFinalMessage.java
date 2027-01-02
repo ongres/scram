@@ -69,7 +69,7 @@ public final class ServerFinalMessage extends AbstractScramMessage {
    * @throws IllegalArgumentException If the verifier is null
    */
   public ServerFinalMessage(byte @NotNull [] verifier) {
-    this.verifier = checkNotNull(verifier, "verifier");
+    this.verifier = checkNotNull(verifier, "verifier").clone();
     this.serverError = null;
   }
 
